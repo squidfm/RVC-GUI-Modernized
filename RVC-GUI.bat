@@ -1,22 +1,15 @@
 @echo off
-
-REM Get the path of the script's directory
-set "scriptDir=%~dp0"
-
-REM Set the path to the Python runtime folder
-set "runtimeFolder=%scriptDir%runtime"
-
-REM Check if the runtime folder exists
-
-REM Check if the runtime folder exists
-if exist "%runtimeFolder%\python.exe" (
-    REM Runtime folder exists, so run the file using the runtime Python
-    echo Running with the runtime Python, Please wait.
-     "runtime/python.exe" rvcgui.py --pycmd "runtime/python.exe"
-      pause
+REM Starts the GUI with the first Python found: the bundled runtime folder, the venv made by
+REM install_requirements.bat, or the system Python.
+cd /d "%~dp0"
+if exist "runtime\python.exe" (
+    echo Running with the runtime Python, please wait.
+    "runtime\python.exe" rvcgui.py --pycmd "runtime\python.exe"
+) else if exist "venv\Scripts\python.exe" (
+    echo Running with the venv Python, please wait.
+    "venv\Scripts\python.exe" rvcgui.py --pycmd "venv\Scripts\python.exe"
 ) else (
-    REM Runtime folder does not exist, so run the file using the system Python
-     echo Running with the system Python.
+    echo Running with the system Python.
     python.exe rvcgui.py --pycmd python.exe
-pause
 )
+pause
