@@ -889,7 +889,45 @@ run_button = ctk.CTkButton(
 output_label = ctk.CTkLabel(right_frame, text="")
 
 # intiilizing Notes label widget
-notes_label = ctk.CTkLabel(master_frame, justify="left", text_color="#8A8A8A", text="Tips: \n 1. rmvpe is the most reliable method (fewest octave jumps). \n 2. harvest and crepe are good but slow; dio and pm are fast but prone to octave errors.")
+# Tips: a scrollable, read-only guide to every control (grid row 1, under all three columns)
+TIPS_TEXT = r"""HOW TO USE - every control, top to bottom. Sliders: what moving them right (higher) and left (lower) does.
+
+LEFT COLUMN
+- Input audio file / Browse: the file to convert. Normally the vocals only; a whole song if "Input is a full song..." (right column) is ticked.
+- Speaker ID: which voice of a multi-voice model to use. Leave at 0 for normal single-voice models.
+- Select a model: the voice to convert into (folders in models\).
+- F0 method: how the pitch of the input is detected. rmvpe = most reliable, fewest octave mistakes (recommended). harvest / crepe = good but slow. crepe-tiny = faster crepe. dio / pm = fast but often jump an octave.
+- Pitch: transposes the result in semitones. Right = higher, left = lower; 12 = one octave. With "Auto pitch" on it is added on top of the automatic shift.
+- Fix octave drops: repairs stretches where the pitch detection slipped an octave too low. Untick only if a line really jumps down an octave on purpose.
+- Max quality (slower): full precision, rmvpe and crepe merged, wider index search, longer pieces. 2-4x slower; untick for quick previews.
+- Keep silent parts silent: where the input is flat for 0.4 s or longer, the result is silent too (no invented noise). Shorter gaps, like breaths, are left alone.
+- Auto pitch to (Female / Male / Child): measures the singer's pitch and picks the transpose so the result lands in that voice type's range. Pick the voice type of the model; untick when singer and model are already the same type.
+- Whole octaves only: Auto pitch only moves in whole octaves, so a song stays in key with its instrumental. Untick for speech or vocals used on their own (then any semitone may be picked).
+- Follow register changes per phrase: if the singer moves much higher or lower for a phrase, that phrase gets one octave less/more so it stays in the voice's range. Changes happen at pauses only.
+- Formant shift: changes how big the vocal tract sounds to the model, without changing the pitch. Right (above 1.00) = smaller, brighter, more female/child-like - try 1.10-1.15 for male -> female. Left (below 1.00) = larger, darker, more male - ~0.90 for female -> male. 1.00 = off. Above ~1.25 it turns chipmunky.
+
+MIDDLE COLUMN
+- Import model from .zip: unpacks a model (.pth, ideally with its .index) into models\.
+- Processing mode: GPU (fast, needs an Nvidia card) or CPU (slow).
+- .index file: the model's feature file, made from its training recordings. Makes the result sound more like the target voice. Picked automatically when the model folder has one.
+- Feature retrieval rate: how much of the voice is taken from the .index (the target's training recordings) instead of the input's own sounds. Right (up to 1.0) = closer to the target's timbre and accent, but a poor index can add slurring or artifacts. Left (down to 0) = clearer articulation, closer to the input, but less like the target. 0 = index not used. Only works with an .index selected.
+- Protect consonants/breaths: for unvoiced sounds (s, t, k, breaths) the index can make them metallic. Left (lower) = more protection: those sounds use more of the input's own features and less of the index - clearer consonants and breaths. Right (higher) = less protection: they are treated like the rest of the voice. 0.5 = protection off. Only matters with an .index selected.
+- Volume envelope mix: whose loudness the result follows. Right (1.0) = the loudness the model produced (off). Left (lower) = follows the input's loudness more closely - keeps the original's dynamics, accents and fades; 0 = exactly the input's loudness contour.
+
+RIGHT COLUMN
+- Input is a full song that wasn't split into vocals and instrumental: the GUI splits the song itself, converts the vocals and mixes the instrumental back in. Needs full-song splitting from download_models.bat.
+- Song mode: for sung vocals with backing vocals, harmonies, reverb, echo or several singers. Splits lead and backing vocals, takes the reverb/echo off the lead, converts each part separately and puts the reverb back. Untick for plain speech or a single dry voice (faster).
+- Backing vocals: Convert = backing vocals get converted too. Keep original = backing stays as it was. Remove = backing left out of the result.
+- Backing voice model: "Same as lead", or another model for the backing voice / a second singer.
+- Remove reverb/echo from the lead before converting: the model gets a dry voice, which avoids smeared, warbly results.
+- Put the lead's original reverb/echo back afterwards: the measured reverb/echo is applied to the converted voice, so it sits in the mix like the original. Untick to keep the result dry.
+- Also remove reverb from backing: off by default because it can thin out harmonies.
+- Also save all stems: also writes every part (original, dry, reverb, converted, instrumental) to a "_stems" folder next to the result.
+- Settings per section: Off = one pass, full speed. Explore = each section gets small setting variations so you can rate them and teach it. Use best known = uses what your ratings taught it.
+- Rate last conversion / Rate a conversion: open the rating window - click a section to hear it, O plays the original, keys 1-5 rate it from 0 to 1."""
+notes_label = ctk.CTkTextbox(master_frame, height=170, wrap="word", text_color="#9A9A9A")
+notes_label.insert("1.0", TIPS_TEXT)
+notes_label.configure(state="disabled")
 
 # intiilizing loading progress bar widget
 
@@ -935,7 +973,7 @@ import_moodels_button = ctk.CTkButton(right_frame, fg_color="darkred", hover_col
 
 
 # Packing widgets into window
-notes_label.grid(row=1, column=0, columnspan=3, padx=10, pady=(0, 10), sticky="w")
+notes_label.grid(row=1, column=0, columnspan=3, padx=10, pady=(0, 10), sticky="ew")
 change_device_label.grid(row=1, column=0, columnspan=2, padx=10, pady=5)
 change_device.grid(row=2, column=0, columnspan=2, padx=10, pady=5)
 last_output_label.grid( pady=10, row=0, column=0)
