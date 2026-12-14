@@ -18,21 +18,23 @@ set "METHOD=rmvpe"
 REM Quality: max (fp32, RMVPE+crepe pitch, wider index search, bigger chunks) or normal (faster)
 set "QUALITY=max"
 REM Feature retrieval rate 0.0 - 1.0
-set "INDEX_RATE=0.4"
+set "INDEX_RATE=1.0"
 REM Protect consonants/breaths 0.0 - 0.5 (0.5 = off)
-set "PROTECT=0.33"
+set "PROTECT=0.3"
 REM Volume envelope mix 0.0 - 1.0 (1 = off, lower = follow the input's loudness)
-set "RMS_MIX=1"
+set "RMS_MIX=0.5"
 REM Octave guard: down (fix octave drops), both, off
 set "OCTAVE_FIX=down"
 REM Auto pitch: off, female, male, child (PITCH is then added on top; follows register changes per phrase)
-set "AUTO_PITCH=off"
+set "AUTO_PITCH=female"
 REM Formant shift: 1 = off, ~1.1-1.15 for male -> female, ~0.9 for female -> male
 set "FORMANT=1"
 REM Song mode: 1 = split lead/backing, remove + restore reverb/echo (for sung vocal stems), 0 = off
-set "SONG_MODE=0"
+set "SONG_MODE=1"
 REM Song mode backing vocals: convert, keep, remove
 set "BACKING=convert"
+REM Song mode: also save all stems (1) or only the finished mix (0)
+set "STEMS=0"
 REM Song mode: model folder for the backing voice / second singer (empty = same as MODEL)
 set "BACKING_MODEL="
 REM Learning: off, explore (try variations, rate them in the GUI), best (use what it learned)
@@ -66,6 +68,7 @@ set ARGS=--model "%MODEL%" --input "%INPUT%" --pitch %PITCH% --method %METHOD% -
 if not "%OUTPUT%"=="" set ARGS=%ARGS% --output "%OUTPUT%"
 set ARGS=%ARGS% --learn %LEARN%
 if "%SONG_MODE%"=="1" set ARGS=%ARGS% --song-mode --backing %BACKING%
+if "%SONG_MODE%"=="1" if not "%STEMS%"=="1" set ARGS=%ARGS% --no-stems
 if "%SONG_MODE%"=="1" if not "%BACKING_MODEL%"=="" set ARGS=%ARGS% --backing-model "%BACKING_MODEL%"
 
 "%PY%" rvc_batch.py %ARGS%

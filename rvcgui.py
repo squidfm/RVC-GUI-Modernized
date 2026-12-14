@@ -780,7 +780,7 @@ max_quality_checkbox = ctk.CTkCheckBox(
 
 # ---- Song mode: lead/backing split, reverb+echo removed and restored ----
 song_frame = ctk.CTkFrame(master_frame)
-song_mode_var = ctk.BooleanVar(value=False)
+song_mode_var = ctk.BooleanVar(value=True)
 song_mode_checkbox = ctk.CTkCheckBox(
     song_frame, text="Song mode (backing vocals, reverb, echo, several singers)", variable=song_mode_var)
 backing_label = ctk.CTkLabel(song_frame, text="Backing vocals:")
@@ -804,7 +804,7 @@ learn_mode_menu.set("Off")  # one-pass conversion at full speed unless learning 
 rate_last_button = ctk.CTkButton(song_frame, text="Rate last conversion...", command=rate_last, state="disabled")
 rate_other_button = ctk.CTkButton(song_frame, text="Rate a conversion...", command=rate_other)
 learn_status_label = ctk.CTkLabel(song_frame, text="", text_color="#8A8A8A")
-save_stems_var = ctk.BooleanVar(value=True)
+save_stems_var = ctk.BooleanVar(value=False)
 save_stems_checkbox = ctk.CTkCheckBox(song_frame, text="Also save all stems", variable=save_stems_var)
 
 # Silence skip: input that stays flat for 0.4 s or longer comes out as true silence
@@ -815,7 +815,7 @@ silence_skip_checkbox = ctk.CTkCheckBox(
 # ---- Voice type matching (e.g. baritone -> female) ----
 voice_frame = ctk.CTkFrame(left_frame)
 # Auto pitch: measure the singer's pitch and pick the transpose; the Pitch slider becomes an extra offset
-auto_pitch_var = ctk.BooleanVar(value=False)
+auto_pitch_var = ctk.BooleanVar(value=True)
 auto_pitch_checkbox = ctk.CTkCheckBox(
     voice_frame, text="Auto pitch to:", variable=auto_pitch_var)
 target_voice_menu = ctk.CTkOptionMenu(voice_frame, values=["Female", "Male", "Child"])
@@ -847,25 +847,25 @@ file_index_entry = ctk.CTkEntry(right_frame, width=250)
 # intiilizing index rate widget
 index_rate_entry = ctk.CTkSlider(
     right_frame, from_=0, to=1, number_of_steps=20, command=index_slider_event, )
-index_rate_entry.set(0.4)
+index_rate_entry.set(1.0)
 index_rate_label = ctk.CTkLabel(
-    right_frame, text="Feature retrieval rate: 0.4" )
+    right_frame, text="Feature retrieval rate: 1.0" )
 
 # Protect breaths/consonants: 0.5 = off, lower = more of the source kept on unvoiced sounds
-protect_label = ctk.CTkLabel(right_frame, text="Protect consonants/breaths: 0.33")
+protect_label = ctk.CTkLabel(right_frame, text="Protect consonants/breaths: 0.3")
 protect_entry = ctk.CTkSlider(
     right_frame, from_=0, to=0.5, number_of_steps=50,
     command=lambda v: protect_label.configure(
         text="Protect consonants/breaths: %s" % ("off" if v >= 0.5 else round(v, 2))))
-protect_entry.set(0.33)
+protect_entry.set(0.3)
 
 # Volume envelope: 1 = converted output's own loudness, lower = follow the input's dynamics
-rms_mix_label = ctk.CTkLabel(right_frame, text="Volume envelope mix: 1.0 (off)")
+rms_mix_label = ctk.CTkLabel(right_frame, text="Volume envelope mix: 0.5")
 rms_mix_entry = ctk.CTkSlider(
     right_frame, from_=0, to=1, number_of_steps=20,
     command=lambda v: rms_mix_label.configure(
         text="Volume envelope mix: %s" % ("1.0 (off)" if v >= 1 else round(v, 2))))
-rms_mix_entry.set(1)
+rms_mix_entry.set(0.5)
 
 # intiilizing run button widget
 run_button = ctk.CTkButton(
