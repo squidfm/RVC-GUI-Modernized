@@ -83,9 +83,11 @@ The benchmark for "done" is Bohemian Rhapsody.
 
 Windows with an Nvidia card:
 
-1. Install **64-bit Python 3.9** - e.g. [Python 3.9.13](https://www.python.org/downloads/release/python-3913/)
-   ("Windows installer (64-bit)"). Other Python versions don't work with these packages.
-2. Run **`install_requirements.bat`**. It creates a `venv` folder next to the program and installs the exact
+1. Nothing to install by hand: the program needs **64-bit Python 3.9** (its package versions don't exist for
+   newer Python), and `install_requirements.bat` takes care of it. If it finds no Python 3.9, it downloads the
+   official Python 3.9.13 installer from python.org, checks its SHA-256, and installs it into a `python39` folder
+   inside the program folder - not on PATH, and without touching any other Python you have.
+2. Run **`install_requirements.bat`**. It then creates a `venv` folder next to the program and installs the exact
    package versions of a known-working setup (listed in `requirements.txt`), including PyTorch 2.0.0 for CUDA 11.8.
    Nothing needs compiling: every package is a ready-made wheel. The ones that are no longer available on PyPI -
    most importantly `fairseq` 0.12.2, which normally needs a C++ compiler on Windows - come with this repo in the
