@@ -16,3 +16,5 @@ ffmpeg.exe
 /learning/
 *.sections.json
 /venv/
+/python39/
+python-3.9.13-amd64.exe
