@@ -15,7 +15,7 @@ echo, learning from your own ratings, and a batch converter.
 
 ## GUI
 
-![GUI](docs/GUI1.JPG)
+![GUI](docs/GUI-modernized.png)
 
 ## What's new in this version
 
