@@ -66,6 +66,8 @@ echo, learning from your own ratings, and a batch converter.
 RVC still struggles with harmonies, autotune, multiple singers, reverb and echo - by the standards of AI today that
 is unacceptable. They are old problems. Look at LLMs and image generation; meanwhile voice conversion has been stuck
 at the same level since 2024. This fork is about fixing those problems once and for all.
+While also not making a GUI that requires a degree to operate or runs in the web browser and isnt in Chinese.
+Readable. Useable. User-friendly. High Quality conversion output.
 
 Status in this version:
 
