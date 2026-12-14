@@ -427,7 +427,7 @@ def on_button_click():
             print("Quality: %s | method: %s | protect: %s | volume envelope: %s | index nprobe: %s"
                   % ("MAX" if max_q else "normal", f0_method, vc.protect, vc.rms_mix_rate, vc.index_nprobe))
 
-            if song_mode_var.get():
+            if song_mode_var.get() or full_song_var.get():
                 result = run_song_mode(input_audio, output_file, f0_pitch, f0_method, file_index,
                                        index_rate, crepe_hop_length)
             elif learn_mode_value() != "off":
@@ -565,18 +565,26 @@ def run_song_mode(input_audio, out_file, f0_pitch, f0_method, file_index, index_
                 print("Backing vocals use model:", pth)
                 backing_bundle = song_pipeline.load_rvc_bundle(pth, config)
         settings = dict(pitch=f0_pitch, method=f0_method, index_rate=index_rate, crepe_hop=crepe_hop_length)
+        song = song_mode_var.get()
+        full = full_song_var.get()
         song_pipeline.convert_song(
             input_audio, out_file, lead_bundle, hubert_model, settings, config.device,
             backing_mode=backing_mode, backing_bundle=backing_bundle,
-            dereverb=dereverb_var.get(), restore_reverb=restore_reverb_var.get(),
-            dereverb_backing=dereverb_backing_var.get(),
+            dereverb=song and dereverb_var.get(), restore_reverb=song and restore_reverb_var.get(),
+            dereverb_backing=song and dereverb_backing_var.get(),
             learn_mode=learn_mode_value(), learner=learner_obj,
-            write_stems=save_stems_var.get())
+            write_stems=save_stems_var.get(), full_song=full, split_backing=song)
         del backing_bundle
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
         remember_sections(out_file)
-        return "Success (song mode)"
+        return "Success (%s)" % ("full song" if full and not song else "full song, song mode" if full else "song mode")
+    except RuntimeError as e:
+        if "not installed" in str(e):
+            print(e)
+            return "Full-song splitting is not installed - run download_models.bat"
+        print(traceback.format_exc())
+        return "Song mode failed - see console"
     except Exception:
         info = traceback.format_exc()
         print(info)
@@ -780,6 +788,12 @@ max_quality_checkbox = ctk.CTkCheckBox(
 
 # ---- Song mode: lead/backing split, reverb+echo removed and restored ----
 song_frame = ctk.CTkFrame(master_frame)
+FULL_SONG_MODEL = os.path.join(now_dir, "models_sep", "inst_gaboxFlowersV10.ckpt")
+full_song_var = ctk.BooleanVar(value=False)
+full_song_checkbox = ctk.CTkCheckBox(
+    song_frame, variable=full_song_var,
+    text="Input is a full song (split off the instrumental first)" + (
+        "" if os.path.isfile(FULL_SONG_MODEL) else "\n- not installed: run download_models.bat"))
 song_mode_var = ctk.BooleanVar(value=True)
 song_mode_checkbox = ctk.CTkCheckBox(
     song_frame, text="Song mode (backing vocals, reverb, echo, several singers)", variable=song_mode_var)
@@ -965,21 +979,22 @@ protect_entry.grid(padx=10, pady=10)
 rms_mix_label.grid(padx=10, pady=(10, 0))
 rms_mix_entry.grid(padx=10, pady=10)
 song_frame.grid(row=0, column=2, padx=10, pady=10, sticky="nsew")
-song_mode_checkbox.grid(padx=10, pady=5, row=0, column=0, columnspan=2, sticky="w")
-backing_label.grid(padx=10, pady=5, row=1, column=0, sticky="w")
-backing_mode_menu.grid(padx=10, pady=5, row=1, column=1)
-backing_model_label.grid(padx=10, pady=5, row=2, column=0, sticky="w")
-backing_model_menu.grid(padx=10, pady=5, row=2, column=1)
-dereverb_checkbox.grid(padx=10, pady=5, row=3, column=0, columnspan=2, sticky="w")
-restore_reverb_checkbox.grid(padx=10, pady=5, row=4, column=0, columnspan=2, sticky="w")
-dereverb_backing_checkbox.grid(padx=10, pady=5, row=5, column=0, columnspan=2, sticky="w")
-save_stems_checkbox.grid(padx=10, pady=5, row=6, column=0, columnspan=2, sticky="w")
-learn_header.grid(padx=10, pady=(20, 5), row=7, column=0, columnspan=2, sticky="w")
-learn_mode_label.grid(padx=10, pady=5, row=8, column=0, sticky="w")
-learn_mode_menu.grid(padx=10, pady=5, row=8, column=1)
-rate_last_button.grid(padx=10, pady=5, row=9, column=0)
-rate_other_button.grid(padx=10, pady=5, row=9, column=1)
-learn_status_label.grid(padx=10, pady=5, row=10, column=0, columnspan=2, sticky="w")
+full_song_checkbox.grid(padx=10, pady=5, row=0, column=0, columnspan=2, sticky="w")
+song_mode_checkbox.grid(padx=10, pady=5, row=1, column=0, columnspan=2, sticky="w")
+backing_label.grid(padx=10, pady=5, row=2, column=0, sticky="w")
+backing_mode_menu.grid(padx=10, pady=5, row=2, column=1)
+backing_model_label.grid(padx=10, pady=5, row=3, column=0, sticky="w")
+backing_model_menu.grid(padx=10, pady=5, row=3, column=1)
+dereverb_checkbox.grid(padx=10, pady=5, row=4, column=0, columnspan=2, sticky="w")
+restore_reverb_checkbox.grid(padx=10, pady=5, row=5, column=0, columnspan=2, sticky="w")
+dereverb_backing_checkbox.grid(padx=10, pady=5, row=6, column=0, columnspan=2, sticky="w")
+save_stems_checkbox.grid(padx=10, pady=5, row=7, column=0, columnspan=2, sticky="w")
+learn_header.grid(padx=10, pady=(20, 5), row=8, column=0, columnspan=2, sticky="w")
+learn_mode_label.grid(padx=10, pady=5, row=9, column=0, sticky="w")
+learn_mode_menu.grid(padx=10, pady=5, row=9, column=1)
+rate_last_button.grid(padx=10, pady=5, row=10, column=0)
+rate_other_button.grid(padx=10, pady=5, row=10, column=1)
+learn_status_label.grid(padx=10, pady=5, row=11, column=0, columnspan=2, sticky="w")
 update_learn_status()
 
 apply_quality_mode(max_quality_var.get())  # set precision before any model is loaded

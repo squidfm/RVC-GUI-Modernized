@@ -45,6 +45,9 @@ def parse_args():
     ap.add_argument("--learn", default="off", choices=["off", "best", "explore"],
                     help="convert section by section with learned settings (best) or trying variations (explore); "
                          "writes <output>.sections.json for rating in the GUI")
+    ap.add_argument("--full-song", action="store_true",
+                    help="input files are whole songs: split off the instrumental first and mix it back in "
+                         "(needs the model from download_models.bat)")
     ap.add_argument("--song-mode", action="store_true",
                     help="split lead/backing, remove reverb+echo, convert parts separately, restore reverb (44.1 kHz stereo out)")
     ap.add_argument("--backing", default="convert", choices=["convert", "keep", "remove"],
@@ -276,7 +279,7 @@ def main():
         print("Learning: %s settings per section (learner has %d rated sections from %d conversions)"
               % ("best known" if args.learn == "best" else "exploring", learner_obj.n_rated, learner_obj.n_sessions))
     lead_bundle = backing_bundle = None
-    if args.song_mode:
+    if args.song_mode or args.full_song:
         import song_pipeline
         lead_bundle = {"net_g": net_g, "vc": vc, "tgt_sr": tgt_sr, "if_f0": if_f0, "version": version,
                        "index": index, "name": os.path.basename(pth)}
@@ -297,16 +300,17 @@ def main():
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         print("[%d/%d] %s" % (i, len(files), rel))
         try:
-            if args.song_mode:
+            if args.song_mode or args.full_song:
+                song = args.song_mode
                 song_pipeline.convert_song(
                     src, dst, lead_bundle, hubert,
                     dict(pitch=args.pitch, method=args.method, index_rate=args.index_rate, crepe_hop=args.crepe_hop),
                     config.device, backing_mode=args.backing, backing_bundle=backing_bundle,
-                    dereverb=not args.no_dereverb, restore_reverb=not args.no_restore_reverb,
-                    dereverb_backing=args.dereverb_backing,
+                    dereverb=song and not args.no_dereverb, restore_reverb=song and not args.no_restore_reverb,
+                    dereverb_backing=song and args.dereverb_backing,
                     learn_mode=args.learn, learner=learner_obj,
-                    write_stems=not args.no_stems)
-                log_rows.append([rel, "ok (song mode)", "", "", ""])
+                    write_stems=not args.no_stems, full_song=args.full_song, split_backing=song)
+                log_rows.append([rel, "ok (%s)" % ("song mode" if song else "full song"), "", "", ""])
                 n_ok += 1
                 continue
             audio = load_audio(src, 16000)

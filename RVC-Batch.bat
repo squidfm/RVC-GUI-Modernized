@@ -31,6 +31,9 @@ REM Formant shift: 1 = off, ~1.1-1.15 for male -> female, ~0.9 for female -> mal
 set "FORMANT=1"
 REM Song mode: 1 = split lead/backing, remove + restore reverb/echo (for sung vocal stems), 0 = off
 set "SONG_MODE=1"
+REM Full song: 1 = the files still have their instrumental - split it off first and mix it back in
+REM (needs full-song splitting from download_models.bat), 0 = the files are vocals only
+set "FULL_SONG=0"
 REM Song mode backing vocals: convert, keep, remove
 set "BACKING=convert"
 REM Song mode: also save all stems (1) or only the finished mix (0)
@@ -68,7 +71,8 @@ set ARGS=--model "%MODEL%" --input "%INPUT%" --pitch %PITCH% --method %METHOD% -
 if not "%OUTPUT%"=="" set ARGS=%ARGS% --output "%OUTPUT%"
 set ARGS=%ARGS% --learn %LEARN%
 if "%SONG_MODE%"=="1" set ARGS=%ARGS% --song-mode --backing %BACKING%
-if "%SONG_MODE%"=="1" if not "%STEMS%"=="1" set ARGS=%ARGS% --no-stems
+if "%FULL_SONG%"=="1" set ARGS=%ARGS% --full-song
+if not "%STEMS%"=="1" set ARGS=%ARGS% --no-stems
 if "%SONG_MODE%"=="1" if not "%BACKING_MODEL%"=="" set ARGS=%ARGS% --backing-model "%BACKING_MODEL%"
 
 "%PY%" rvc_batch.py %ARGS%
