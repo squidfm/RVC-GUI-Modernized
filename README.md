@@ -149,7 +149,7 @@ The GUI starts with these settings, which were tuned by ear on real songs (`RVC-
 
 ## Full songs (vocals + instrumental)
 
-Tick **Input is a full song** to convert a song that hasn't been split yet. The song is first separated into vocals
+Tick **Input is a full song that wasn't split into vocals and instrumental** to convert such a song - the GUI does the splitting. The song is first separated into vocals
 and instrumental with Gabox's Mel-RoFormer "flowers v10" model, the vocals are converted (with song mode, if it is
 on), and the instrumental is mixed back in. The result is the finished song; with **Also save all stems** the
 instrumental, the original vocals and the converted vocals are saved too.

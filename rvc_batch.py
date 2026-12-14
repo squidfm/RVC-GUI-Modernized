@@ -46,8 +46,8 @@ def parse_args():
                     help="convert section by section with learned settings (best) or trying variations (explore); "
                          "writes <output>.sections.json for rating in the GUI")
     ap.add_argument("--full-song", action="store_true",
-                    help="input files are whole songs: split off the instrumental first and mix it back in "
-                         "(needs the model from download_models.bat)")
+                    help="input files are full songs that weren't split into vocals and instrumental - they are "
+                         "split, the vocals converted and the instrumental mixed back in (needs the model from download_models.bat)")
     ap.add_argument("--song-mode", action="store_true",
                     help="split lead/backing, remove reverb+echo, convert parts separately, restore reverb (44.1 kHz stereo out)")
     ap.add_argument("--backing", default="convert", choices=["convert", "keep", "remove"],

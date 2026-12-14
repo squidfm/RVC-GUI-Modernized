@@ -31,7 +31,8 @@ REM Formant shift: 1 = off, ~1.1-1.15 for male -> female, ~0.9 for female -> mal
 set "FORMANT=1"
 REM Song mode: 1 = split lead/backing, remove + restore reverb/echo (for sung vocal stems), 0 = off
 set "SONG_MODE=1"
-REM Full song: 1 = the files still have their instrumental - split it off first and mix it back in
+REM Full song: 1 = the files are full songs that weren't split into vocals and instrumental - they are
+REM split, the vocals converted and the instrumental mixed back in automatically
 REM (needs full-song splitting from download_models.bat), 0 = the files are vocals only
 set "FULL_SONG=0"
 REM Song mode backing vocals: convert, keep, remove

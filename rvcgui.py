@@ -792,7 +792,7 @@ FULL_SONG_MODEL = os.path.join(now_dir, "models_sep", "inst_gaboxFlowersV10.ckpt
 full_song_var = ctk.BooleanVar(value=False)
 full_song_checkbox = ctk.CTkCheckBox(
     song_frame, variable=full_song_var,
-    text="Input is a full song (split off the instrumental first)" + (
+    text="Input is a full song that wasn't split into vocals and instrumental" + (
         "" if os.path.isfile(FULL_SONG_MODEL) else "\n- not installed: run download_models.bat"))
 song_mode_var = ctk.BooleanVar(value=True)
 song_mode_checkbox = ctk.CTkCheckBox(
