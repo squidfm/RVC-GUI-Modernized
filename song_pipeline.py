@@ -236,8 +236,13 @@ def ensure_sep_deps():
 def convert_song(input_path, out_path, lead_bundle, hubert, settings, device,
                  backing_mode="convert", backing_bundle=None, dereverb=True,
                  restore_reverb=True, dereverb_backing=False, write_stems=True, log=print,
-                 learn_mode="off", learner=None):
+                 learn_mode="off", learner=None, full_song=False, split_backing=True):
     """Convert a vocal stem in song mode.
+
+    full_song     : the input is a whole song: split off the instrumental first (Gabox flowers v10),
+                    convert the vocals, and mix the instrumental back in at the end
+    split_backing : False = treat all vocals as one part (no lead/backing split) - used for full
+                    songs with song mode off
 
     settings      : dict(pitch, method, index_rate, crepe_hop) for vc.pipeline
     backing_mode  : "convert" (same model or backing_bundle), "keep" (original backing), "remove"
@@ -267,14 +272,30 @@ def convert_song(input_path, out_path, lead_bundle, hubert, settings, device,
                 log("  %s: %d%%" % (label, pct))
         return p
 
+    # 0) full song: take the instrumental off first
+    instrumental = None
+    if full_song:
+        if not rs.is_installed("instrumental"):
+            raise RuntimeError(
+                "Converting full songs needs the vocal/instrumental separation model, which is not installed. "
+                "Run download_models.bat (install_requirements.bat runs it too) and answer Y to "
+                "'full-song splitting'.")
+        log("Splitting the song into vocals and instrumental...")
+        instrumental = rs.separate("instrumental", x, device, prog("vocals/instrumental split"))["instrumental"]
+        x = x - instrumental
+        stems["0_instrumental"], stems["0_vocals_original"] = instrumental, x
+
     # 1) lead / backing
-    log("Splitting lead and backing vocals...")
-    sep = rs.separate("karaoke", x, device, prog("lead/backing split"))
-    lead, backing = sep["lead"], sep["backing"]
-    stems["1_lead_original"], stems["1_backing_original"] = lead, backing
-    has_backing = rms(backing) > 0.03 * rms(x) and backing_mode != "remove"
-    if not has_backing and backing_mode != "remove":
-        log("  (no backing vocals worth converting found)")
+    if split_backing:
+        log("Splitting lead and backing vocals...")
+        sep = rs.separate("karaoke", x, device, prog("lead/backing split"))
+        lead, backing = sep["lead"], sep["backing"]
+        stems["1_lead_original"], stems["1_backing_original"] = lead, backing
+        has_backing = rms(backing) > 0.03 * rms(x) and backing_mode != "remove"
+        if not has_backing and backing_mode != "remove":
+            log("  (no backing vocals worth converting found)")
+    else:
+        lead, backing, has_backing = x, None, False
 
     # 2) reverb / echo removal
     parts = {"lead": {"orig": lead}}
@@ -356,6 +377,9 @@ def convert_song(input_path, out_path, lead_bundle, hubert, settings, device,
         if g is not None:
             mix = mix * g
             log("Silence skip: %.1f s of flat input left silent" % (float((g < 0.5).sum()) / SR))
+    if instrumental is not None:
+        stems["6_vocals_converted"] = mix
+        mix = mix + instrumental
     peak = np.abs(mix).max()
     if peak > 0.99:
         mix = mix * (0.99 / peak)

@@ -4,6 +4,7 @@ REM   - Python 3.9 (64-bit). If none is found, the official Python 3.9.13 instal
 REM     from python.org, checked, and installed into the "python39" folder here - it is not added
 REM     to PATH and does not replace or change any other Python you have.
 REM   - the exact package versions of a known-working setup (requirements.txt) into a "venv" folder.
+REM   - the model files, via download_models.bat (it asks about the optional ones).
 REM Nothing needs compiling: every package is a ready-made wheel (the ones no longer on PyPI, like
 REM fairseq, come with this repo in the wheels folder).
 setlocal
@@ -45,8 +46,8 @@ venv\Scripts\python.exe -m pip install "pip==24.0"
 venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt
 if errorlevel 1 goto packages_failed
 echo.
-echo Done. Start the GUI with RVC-GUI.bat
-pause
+echo Packages installed. Now the model files:
+call "%~dp0download_models.bat"
 exit /b 0
 
 :download_failed

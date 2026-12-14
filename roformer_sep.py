@@ -6,8 +6,10 @@ MIT license, (c) 2024 Roman Solovyev), itself based on lucidrains/BS-RoFormer (M
 Training/loss code and optional features the used checkpoints don't need were removed;
 the layer structure and parameter names are unchanged so the published checkpoints load as-is.
 
-Models used (downloaded on first use into models_sep/):
+Models used (downloaded into models_sep/ on first use or by download_models.bat):
   karaoke : becruily/mel-band-roformer-karaoke  -> lead vocals / backing (everything else)
+  instrumental: GaboxR67/MelBandRoformers "flowers v10" -> instrumental (vocals = song - instrumental),
+            optional, for converting full songs that were not split yet
   dereverb: Sucial/Dereverb-Echo_Mel_Band_Roformer (fused) -> dry vocal (reverb + echo removed)
             (CC BY-NC-SA 4.0 - non-commercial use)
 """
@@ -39,6 +41,20 @@ SEP_MODELS = {
         "chunk_size": 485100,
         "num_overlap": 8,
         "stems": ["lead", "backing"],  # model's "Vocals" / "Instrumental"
+    },
+    "instrumental": {
+        # Gabox "flowers v10" (GaboxR67/MelBandRoformers, melbandroformers/instrumental/inst_gaboxFlowersV10.ckpt,
+        # config v10.yaml): outputs the instrumental; the vocals are the original minus the instrumental
+        "url": "https://huggingface.co/GaboxR67/MelBandRoformers/resolve/main/melbandroformers/instrumental/inst_gaboxFlowersV10.ckpt",
+        "file": "inst_gaboxFlowersV10.ckpt",
+        "size": 489571079,
+        "model": dict(dim=256, depth=12, stereo=True, num_stems=1, time_transformer_depth=1,
+                      freq_transformer_depth=1, num_bands=60, dim_head=64, heads=8,
+                      dim_freqs_in=1025, sample_rate=44100, stft_n_fft=2048, stft_hop_length=441,
+                      stft_win_length=2048, stft_normalized=True, mask_estimator_depth=2),
+        "chunk_size": 352800,
+        "num_overlap": 2,
+        "stems": ["instrumental"],
     },
     "dereverb": {
         "url": "https://huggingface.co/Sucial/Dereverb-Echo_Mel_Band_Roformer/resolve/main/dereverb_echo_mbr_fused_0.5_v2_0.25_big_0.25_super.ckpt",
@@ -298,6 +314,12 @@ class MelBandRoformer(Module):
 
 
 # ---------------------------------------------------------------- loading / running
+
+def is_installed(name):
+    info = SEP_MODELS[name]
+    path = os.path.join(SEP_DIR, info["file"])
+    return os.path.isfile(path) and os.path.getsize(path) == info["size"]
+
 
 def ensure_sep_model(name):
     info = SEP_MODELS[name]

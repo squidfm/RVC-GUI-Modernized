@@ -92,11 +92,15 @@ Windows with an Nvidia card:
    Nothing needs compiling: every package is a ready-made wheel. The ones that are no longer available on PyPI -
    most importantly `fairseq` 0.12.2, which normally needs a C++ compiler on Windows - come with this repo in the
    `wheels` folder. pip is kept at 24.0 on purpose: newer pip refuses one of fairseq's dependencies.
-3. Download [hubert_base.pt](https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/hubert_base.pt)
-   and place it in the program folder.
+3. At the end it runs **`download_models.bat`**, which downloads the model files and checks each one
+   (size and SHA-256):
+   * always: `hubert_base.pt` and `rmvpe.pt` (needed for every conversion),
+   * **Y/N**: the song-mode models (~2.1 GB) - if you say N they download the first time you use song mode,
+   * **Y/N**: full-song splitting (~0.5 GB) - lets you convert songs that still have their instrumental.
+
+   You can run `download_models.bat` again any time, e.g. to add full-song splitting later. If you already have a
+   ready-made `runtime` folder (a packaged release), just run `download_models.bat`.
 4. Put `ffmpeg.exe` in the program folder or on your PATH.
-5. `rmvpe.pt` downloads itself on first use. To place it manually, get it from
-   [here](https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/rmvpe.pt) and put it in the program folder.
 
 Start the GUI with **`RVC-GUI.bat`**. It uses a bundled `runtime\python.exe` if there is one, otherwise the
 `venv` made by `install_requirements.bat`, otherwise the system Python.
@@ -142,6 +146,16 @@ The GUI starts with these settings, which were tuned by ear on real songs (`RVC-
 | Also remove reverb from backing | off | Can thin out harmonies. |
 | Also save all stems | off | Turn on to check or remix the individual parts. |
 | Settings per section (learning) | Off | Explore / Use best known to learn from your ratings. |
+
+## Full songs (vocals + instrumental)
+
+Tick **Input is a full song that wasn't split into vocals and instrumental** to convert such a song - the GUI does the splitting. The song is first separated into vocals
+and instrumental with Gabox's Mel-RoFormer "flowers v10" model, the vocals are converted (with song mode, if it is
+on), and the instrumental is mixed back in. The result is the finished song; with **Also save all stems** the
+instrumental, the original vocals and the converted vocals are saved too.
+
+Full-song splitting is optional: it is installed by answering **Y** in `download_models.bat`. Without it the option
+says "not installed".
 
 ## Song mode
 
@@ -207,7 +221,7 @@ python rvc_batch.py --help
 ```
 
 Useful options: `--quality max|normal`, `--method rmvpe|hybrid|harvest|crepe|...`, `--index-rate`,
-`--protect`, `--rms-mix`, `--auto-pitch off|female|male|child`, `--no-per-phrase`, `--no-silence-skip`, `--learn off|explore|best`, `--song-mode`, `--backing convert|keep|remove`, `--backing-model`, `--no-dereverb`, `--dereverb-backing`, `--no-restore-reverb`, `--no-stems`, `--any-semitone`, `--formant`, `--octave-fix down|both|off`, `--sr model|source|44100`, `--overwrite`, `--cpu`.
+`--protect`, `--rms-mix`, `--auto-pitch off|female|male|child`, `--no-per-phrase`, `--no-silence-skip`, `--learn off|explore|best`, `--full-song`, `--song-mode`, `--backing convert|keep|remove`, `--backing-model`, `--no-dereverb`, `--dereverb-backing`, `--no-restore-reverb`, `--no-stems`, `--any-semitone`, `--formant`, `--octave-fix down|both|off`, `--sr model|source|44100`, `--overwrite`, `--cpu`.
 
 ## Credits
 
@@ -216,6 +230,8 @@ Useful options: `--quality max|normal`, `--method rmvpe|hybrid|harvest|crepe|...
   [RVC-Project/Retrieval-based-Voice-Conversion-WebUI](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI) (MIT)
 * Mel-Band RoFormer model code: [ZFTurbo/Music-Source-Separation-Training](https://github.com/ZFTurbo/Music-Source-Separation-Training) (MIT),
   based on [lucidrains/BS-RoFormer](https://github.com/lucidrains/BS-RoFormer) (MIT)
+* Vocals / instrumental model ("flowers v10"): [Gabox](https://huggingface.co/GaboxR67/MelBandRoformers)
+  (no licence stated in its repository)
 * Karaoke model: [becruily](https://huggingface.co/becruily/mel-band-roformer-karaoke); dereverb/echo model:
   [Sucial](https://huggingface.co/Sucial/Dereverb-Echo_Mel_Band_Roformer) (CC BY-NC-SA 4.0)
 * crepe pitch tracking: [torchcrepe](https://github.com/maxrmorrison/torchcrepe)
