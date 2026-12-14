@@ -1,3 +1,3 @@
-python -m pip install -U pip setuptools wheel
-pip install -U torch torchaudio --index-url https://download.pytorch.org/whl/cu118
-pip install -r requirements.txt
+@echo off
+REM Same as install_requirements.bat (kept for older instructions that mention setup.bat)
+call "%~dp0install_requirements.bat"

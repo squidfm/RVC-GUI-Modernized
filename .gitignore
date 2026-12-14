@@ -15,3 +15,4 @@ ffmpeg.exe
 /models_sep/
 /learning/
 *.sections.json
+/venv/

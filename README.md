@@ -81,28 +81,23 @@ The benchmark for "done" is Bohemian Rhapsody.
 
 ## Preparing the environment
 
-* Install Python 3.9 (3.8-3.10 should work) if you have not.
-* Execute these commands (Windows with an Nvidia card):
+Windows with an Nvidia card:
 
-```bash
-python -m pip install -U pip setuptools wheel
-pip install -U torch torchaudio --index-url https://download.pytorch.org/whl/cu118
-pip install -r requirements.txt
-```
+1. Install **64-bit Python 3.9** - e.g. [Python 3.9.13](https://www.python.org/downloads/release/python-3913/)
+   ("Windows installer (64-bit)"). Other Python versions don't work with these packages.
+2. Run **`install_requirements.bat`**. It creates a `venv` folder next to the program and installs the exact
+   package versions of a known-working setup (listed in `requirements.txt`), including PyTorch 2.0.0 for CUDA 11.8.
+   Nothing needs compiling: every package is a ready-made wheel. The ones that are no longer available on PyPI -
+   most importantly `fairseq` 0.12.2, which normally needs a C++ compiler on Windows - come with this repo in the
+   `wheels` folder. pip is kept at 24.0 on purpose: newer pip refuses one of fairseq's dependencies.
+3. Download [hubert_base.pt](https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/hubert_base.pt)
+   and place it in the program folder.
+4. Put `ffmpeg.exe` in the program folder or on your PATH.
+5. `rmvpe.pt` downloads itself on first use. To place it manually, get it from
+   [here](https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/rmvpe.pt) and put it in the program folder.
 
-* Download [hubert_base.pt](https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/hubert_base.pt)
-  and place it in the root folder.
-* Put `ffmpeg.exe` in the root folder or on your PATH.
-* `rmvpe.pt` downloads itself on first use. To place it manually, get it from
-  [here](https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/rmvpe.pt) and put it in the root folder.
-
-Start the GUI with:
-
-```bash
-python rvcgui.py
-```
-
-or run `RVC-GUI.bat` (it uses a bundled `runtime\python.exe` if there is one, otherwise the system Python).
+Start the GUI with **`RVC-GUI.bat`**. It uses a bundled `runtime\python.exe` if there is one, otherwise the
+`venv` made by `install_requirements.bat`, otherwise the system Python.
 
 ## Loading models
 

@@ -44,6 +44,7 @@ REM =============================================
 if not "%~1"=="" set "INPUT=%~1"
 
 set "PY=runtime\python.exe"
+if not exist "%PY%" set "PY=venv\Scripts\python.exe"
 if not exist "%PY%" set "PY=python"
 
 if "%MODEL%"=="" (
