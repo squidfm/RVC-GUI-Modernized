@@ -120,18 +120,28 @@ models
     └───...
 ```
 
-## Recommended settings
+## Default settings
 
-| Setting | Recommended | Notes |
+The GUI starts with these settings, which were tuned by ear on real songs (`RVC-Batch.bat` uses the same):
+
+| Setting | Default | Notes |
 |---|---|---|
 | F0 method | rmvpe | With Max quality on, rmvpe is merged with crepe automatically. |
 | Fix octave drops | on | Turn off for a line that really is meant to jump down an octave. |
 | Max quality | on | Turn off for quick previews. |
-| Protect consonants/breaths | 0.33 | Lower if breaths still sound robotic, 0.5 to disable. |
-| Feature retrieval rate | 0.4-0.75 | Higher = closer to the model's timbre, but can add artifacts. |
-| Volume envelope mix | 1 (off) | Try 0.25-0.5 to keep the input's dynamics. |
-| Auto pitch | target voice type | Leave off when source and model are the same voice type. |
-| Formant shift | 1.10-1.15 (male -> female) | Above ~1.25 it can turn chipmunky. |
+| Keep silent parts silent | on | |
+| Auto pitch to | on, **Female** | Pick the voice type of your model (Male / Child); turn it off when the singer and the model are already the same voice type. |
+| Whole octaves only | on | Keeps songs in key with the instrumental; turn off for speech or vocals used on their own. |
+| Follow register changes per phrase | on | |
+| Formant shift | 1.00 (off) | Try 1.10-1.15 for male -> female, ~0.9 for female -> male. Above ~1.25 it can turn chipmunky. |
+| Feature retrieval rate | 1.0 | Higher = closer to the model's timbre. Lower it if a model with a poor index adds artifacts. |
+| Protect consonants/breaths | 0.3 | Lower if breaths still sound robotic, 0.5 to disable. |
+| Volume envelope mix | 0.5 | Half the input's dynamics, half the model's. 1 = off. |
+| Song mode | on, backing: Convert, same model as lead | Turn off for plain speech or a single dry voice - it's faster. |
+| Remove reverb/echo from the lead / put it back | on / on | |
+| Also remove reverb from backing | off | Can thin out harmonies. |
+| Also save all stems | off | Turn on to check or remix the individual parts. |
+| Settings per section (learning) | Off | Explore / Use best known to learn from your ratings. |
 
 ## Song mode
 

@@ -34,11 +34,11 @@ def parse_args():
                     help="pitch tracking method (default rmvpe; max quality turns rmvpe into hybrid)")
     ap.add_argument("--quality", default="max", choices=["max", "normal"],
                     help="max = fp32, RMVPE+crepe pitch, wider index search, bigger chunks (slower)")
-    ap.add_argument("--protect", type=float, default=0.33,
-                    help="protect consonants/breaths, 0-0.5 (0.5 = off, default 0.33)")
-    ap.add_argument("--rms-mix", type=float, default=1.0,
-                    help="volume envelope mix 0-1 (1 = off, lower follows the input's loudness)")
-    ap.add_argument("--auto-pitch", default="off", choices=["off", "female", "male", "child"],
+    ap.add_argument("--protect", type=float, default=0.3,
+                    help="protect consonants/breaths, 0-0.5 (0.5 = off, default 0.3)")
+    ap.add_argument("--rms-mix", type=float, default=0.5,
+                    help="volume envelope mix 0-1 (1 = off, lower follows the input's loudness; default 0.5)")
+    ap.add_argument("--auto-pitch", default="female", choices=["off", "female", "male", "child"],
                     help="pick the transpose per file from the singer's pitch; --pitch is added on top")
     ap.add_argument("--no-silence-skip", action="store_true",
                     help="don't force silence where the input is flat for 0.4 s or longer")
@@ -63,7 +63,7 @@ def parse_args():
                     help="formant pre-shift ratio (1 = off, ~1.1-1.15 for male -> female, ~0.9 for female -> male)")
     ap.add_argument("--nprobe", type=int, help="index clusters to search (default: 64 in max quality, 1 normal)")
     ap.add_argument("--index", help=".index file (default: picked from the model folder)")
-    ap.add_argument("--index-rate", type=float, default=0.4, help="feature retrieval rate 0-1 (GUI default 0.4)")
+    ap.add_argument("--index-rate", type=float, default=1.0, help="feature retrieval rate 0-1 (default 1.0)")
     ap.add_argument("--octave-fix", default="down", choices=["down", "both", "off"],
                     help="repair octave drops (down), drops and jumps (both), or nothing (off)")
     ap.add_argument("--f0-min", type=float, default=50, help="lowest pitch the tracker may report, Hz")
