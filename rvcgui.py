@@ -800,7 +800,7 @@ dereverb_backing_checkbox = ctk.CTkCheckBox(
 learn_header = ctk.CTkLabel(song_frame, text="Learning from your ratings", font=("Arial", 14, "bold"))
 learn_mode_label = ctk.CTkLabel(song_frame, text="Settings per section:")
 learn_mode_menu = ctk.CTkOptionMenu(song_frame, values=list(LEARN_MODES.keys()))
-learn_mode_menu.set("Explore (try variations)")
+learn_mode_menu.set("Off")  # one-pass conversion at full speed unless learning is switched on
 rate_last_button = ctk.CTkButton(song_frame, text="Rate last conversion...", command=rate_last, state="disabled")
 rate_other_button = ctk.CTkButton(song_frame, text="Rate a conversion...", command=rate_other)
 learn_status_label = ctk.CTkLabel(song_frame, text="", text_color="#8A8A8A")

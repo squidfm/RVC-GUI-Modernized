@@ -161,6 +161,9 @@ neighbour). Each section is converted with its own settings and the sections are
 the middle of the pauses, so the voice itself is never cut. Pitch (auto pitch, per-phrase octaves) is planned once
 for the whole file, so all sections stay in key.
 
+Learning is **off by default**: with **Off** every conversion runs in one pass at full speed, exactly as before.
+Switch it on with the **Settings per section** menu when you want it to learn from you.
+
 1. Pick **Settings per section: Explore (try variations)** and convert. Every section gets small variations of your
    settings: index rate (yours, -0.2, +0.2), protect (0.25 / 0.33 / 0.5), formant shift (yours, -0.05, +0.05),
    pitch method (rmvpe / hybrid) and volume mix (1.0 / 0.6).
