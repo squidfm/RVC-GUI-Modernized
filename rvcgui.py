@@ -84,7 +84,10 @@ is_half = config.is_half
 # ---- Max quality mode ----
 # Normal mode uses what config.py picked for this GPU (fp16 + 60 s chunks on an RTX 3060).
 # Max quality forces full precision, more context around each chunk and bigger chunks.
-from vc_infer_pipeline import MAX_QUALITY_CHUNKS, MAX_QUALITY_NPROBE
+from vc_infer_pipeline import MAX_QUALITY_CHUNKS, MAX_QUALITY_NPROBE, VOICE_TARGETS
+from learner import Learner
+learner_obj = Learner()        # learns from your section ratings (learning/ratings.jsonl)
+last_sections_path = None      # sections file of the most recent conversion, for "Rate last conversion"
 DEFAULT_CFG = (config.is_half, config.x_pad, config.x_query, config.x_center, config.x_max)
 current_max_quality = None
 
@@ -343,6 +346,7 @@ def refresh_model_list():
     models_dir, f)) and any(f.endswith(".pth") for f in os.listdir(os.path.join(models_dir, f)))]
     model_list.configure(values=model_folders)
     model_list.update()
+    backing_model_menu.configure(values=["Same as lead"] + model_folders)
 
 def browse_zip():
     global zip_file
@@ -364,6 +368,7 @@ def get_output_path(file_path):
     # Split file path into directory, base filename, and extension
     dir_name, file_name = os.path.split(file_path)
     file_name, file_ext = os.path.splitext(file_name)
+    file_ext = ".wav"  # output is always written as WAV (song mode / learning need a real .wav)
 
     # Initialize index to 1
     index = 1
@@ -408,6 +413,12 @@ def on_button_click():
             vc.index_nprobe = MAX_QUALITY_NPROBE if max_q else 1
             vc.protect = round(protect_entry.get(), 2)
             vc.rms_mix_rate = round(rms_mix_entry.get(), 2)
+            vc.auto_pitch = auto_pitch_var.get()
+            vc.auto_step = 12 if keep_key_var.get() else 1
+            vc.per_phrase = per_phrase_var.get()
+            vc.target_hz = VOICE_TARGETS[target_voice_menu.get().lower()]
+            vc.formant_ratio = round(formant_entry.get(), 2)
+            vc.silence_skip = silence_skip_var.get()
             if max_q:
                 if f0_method == "rmvpe":
                     f0_method = "hybrid"  # RMVPE + crepe, merged
@@ -416,8 +427,15 @@ def on_button_click():
             print("Quality: %s | method: %s | protect: %s | volume envelope: %s | index nprobe: %s"
                   % ("MAX" if max_q else "normal", f0_method, vc.protect, vc.rms_mix_rate, vc.index_nprobe))
 
-            result, audio_opt = vc_single(
-                0, input_audio, f0_pitch, None, f0_method, file_index, index_rate,crepe_hop_length, output_file)
+            if song_mode_var.get():
+                result = run_song_mode(input_audio, output_file, f0_pitch, f0_method, file_index,
+                                       index_rate, crepe_hop_length)
+            elif learn_mode_value() != "off":
+                result = run_learning_convert(input_audio, output_file, f0_pitch, f0_method, file_index,
+                                              index_rate, crepe_hop_length)
+            else:
+                result, audio_opt = vc_single(
+                    0, input_audio, f0_pitch, None, f0_method, file_index, index_rate,crepe_hop_length, output_file)
             # output_label.configure(text=result + "\n saved at" + output_file)
             print(os.path.join(output_file))
             if os.path.exists(output_file) and os.path.getsize(output_file) > 0:
@@ -449,6 +467,120 @@ def on_button_click():
     loading_frame.pack_forget()
     result_state.pack(padx=10, pady=10, side="top")
     result_state.configure(text=message)
+
+
+def model_pth_in_folder(folder):
+    d = os.path.join(models_dir, folder)
+    pths = [f for f in os.listdir(d) if f.endswith(".pth") and not f.startswith(("G_", "D_"))
+            and os.path.getsize(os.path.join(d, f)) < 200 * (1024 ** 2)]
+    return os.path.join(d, pths[0]) if pths else None
+
+
+LEARN_MODES = {"Explore (try variations)": "explore", "Use best known": "best", "Off": "off"}
+
+
+def learn_mode_value():
+    return LEARN_MODES.get(learn_mode_menu.get(), "off")
+
+
+def remember_sections(out_file):
+    """Point "Rate last conversion" at this conversion's sections file, if it has one."""
+    global last_sections_path
+    import sectioned
+    p = sectioned.sections_json_path(out_file)
+    if os.path.isfile(p):
+        last_sections_path = p
+        root.after(0, update_learn_status)
+
+
+def run_learning_convert(input_audio, out_file, f0_pitch, f0_method, file_index, index_rate, crepe_hop_length):
+    """Normal conversion, section by section, so it can be rated and learned from."""
+    import sectioned
+    global hubert_model
+    try:
+        if hubert_model is None:
+            load_hubert()
+        file_index = file_index.strip(" ").strip('"').strip("\n").strip('"').strip(" ").replace("trained", "added")
+        bundle = {"net_g": net_g, "vc": vc, "tgt_sr": tgt_sr, "if_f0": cpt.get("f0", 1),
+                  "version": version, "index": file_index, "name": os.path.basename(pth_file_path)}
+        audio = load_audio(input_audio, 16000)
+        settings = dict(pitch=f0_pitch, method=f0_method, index_rate=index_rate, crepe_hop=crepe_hop_length)
+        y, recs = sectioned.convert_sectioned(bundle, hubert_model, audio, settings, learner_obj,
+                                              learn_mode_value(), part="lead")
+        sf.write(out_file, y, tgt_sr, subtype="PCM_16")
+        sectioned.write_sections_json(sectioned.sections_json_path(out_file), input_audio, out_file,
+                                      recs, learn_mode_value())
+        remember_sections(out_file)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        return "Success (%d sections - rate them to teach it)" % len(recs)
+    except Exception:
+        print(traceback.format_exc())
+        return "Conversion failed - see console"
+
+
+def update_learn_status():
+    learn_status_label.configure(text="Learned from %d rated sections in %d conversions" % (
+        learner_obj.n_rated, learner_obj.n_sessions))
+    rate_last_button.configure(state="normal" if last_sections_path else "disabled")
+
+
+def open_rating(path):
+    import rating_window
+    try:
+        rating_window.open_rating_window(root, path, learner_obj, on_saved=lambda n: update_learn_status())
+    except Exception:
+        print(traceback.format_exc())
+
+
+def rate_last():
+    if last_sections_path:
+        open_rating(last_sections_path)
+
+
+def rate_other():
+    p = filedialog.askopenfilename(title="Pick the .sections.json next to a converted file",
+                                   filetypes=[("Sections", "*.sections.json"), ("All files", "*.*")])
+    if p:
+        open_rating(p)
+
+
+def run_song_mode(input_audio, out_file, f0_pitch, f0_method, file_index, index_rate, crepe_hop_length):
+    """Song mode: lead/backing split, reverb+echo removed and restored, parts converted separately."""
+    import song_pipeline
+    global hubert_model
+    try:
+        if hubert_model is None:
+            load_hubert()
+        file_index = file_index.strip(" ").strip('"').strip("\n").strip('"').strip(" ").replace("trained", "added")
+        lead_bundle = {"net_g": net_g, "vc": vc, "tgt_sr": tgt_sr, "if_f0": cpt.get("f0", 1),
+                       "version": version, "index": file_index, "name": os.path.basename(pth_file_path)}
+        backing_choice = backing_mode_menu.get()
+        backing_mode = {"Convert": "convert", "Keep original": "keep", "Remove": "remove"}[backing_choice]
+        backing_bundle = None
+        other = backing_model_menu.get()
+        if backing_mode == "convert" and other != "Same as lead":
+            pth = model_pth_in_folder(other)
+            if pth and os.path.normpath(pth) != os.path.normpath(pth_file_path):
+                print("Backing vocals use model:", pth)
+                backing_bundle = song_pipeline.load_rvc_bundle(pth, config)
+        settings = dict(pitch=f0_pitch, method=f0_method, index_rate=index_rate, crepe_hop=crepe_hop_length)
+        song_pipeline.convert_song(
+            input_audio, out_file, lead_bundle, hubert_model, settings, config.device,
+            backing_mode=backing_mode, backing_bundle=backing_bundle,
+            dereverb=dereverb_var.get(), restore_reverb=restore_reverb_var.get(),
+            dereverb_backing=dereverb_backing_var.get(),
+            learn_mode=learn_mode_value(), learner=learner_obj,
+            write_stems=save_stems_var.get())
+        del backing_bundle
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        remember_sections(out_file)
+        return "Success (song mode)"
+    except Exception:
+        info = traceback.format_exc()
+        print(info)
+        return "Song mode failed - see console"
 
 
 def browse_file():
@@ -646,6 +778,64 @@ max_quality_var = ctk.BooleanVar(value=True)
 max_quality_checkbox = ctk.CTkCheckBox(
     pitch_frame, text="Max quality (slower)", variable=max_quality_var)
 
+# ---- Song mode: lead/backing split, reverb+echo removed and restored ----
+song_frame = ctk.CTkFrame(master_frame)
+song_mode_var = ctk.BooleanVar(value=False)
+song_mode_checkbox = ctk.CTkCheckBox(
+    song_frame, text="Song mode (backing vocals, reverb, echo, several singers)", variable=song_mode_var)
+backing_label = ctk.CTkLabel(song_frame, text="Backing vocals:")
+backing_mode_menu = ctk.CTkOptionMenu(song_frame, values=["Convert", "Keep original", "Remove"])
+backing_mode_menu.set("Convert")
+backing_model_label = ctk.CTkLabel(song_frame, text="Backing voice model:")
+backing_model_menu = ctk.CTkOptionMenu(song_frame, values=["Same as lead"] + model_folders)
+backing_model_menu.set("Same as lead")
+dereverb_var = ctk.BooleanVar(value=True)
+dereverb_checkbox = ctk.CTkCheckBox(song_frame, text="Remove reverb/echo from the lead before converting", variable=dereverb_var)
+restore_reverb_var = ctk.BooleanVar(value=True)
+restore_reverb_checkbox = ctk.CTkCheckBox(
+    song_frame, text="Put the lead's original reverb/echo back afterwards", variable=restore_reverb_var)
+dereverb_backing_var = ctk.BooleanVar(value=False)
+dereverb_backing_checkbox = ctk.CTkCheckBox(
+    song_frame, text="Also remove reverb from backing (can thin out harmonies)", variable=dereverb_backing_var)
+learn_header = ctk.CTkLabel(song_frame, text="Learning from your ratings", font=("Arial", 14, "bold"))
+learn_mode_label = ctk.CTkLabel(song_frame, text="Settings per section:")
+learn_mode_menu = ctk.CTkOptionMenu(song_frame, values=list(LEARN_MODES.keys()))
+learn_mode_menu.set("Explore (try variations)")
+rate_last_button = ctk.CTkButton(song_frame, text="Rate last conversion...", command=rate_last, state="disabled")
+rate_other_button = ctk.CTkButton(song_frame, text="Rate a conversion...", command=rate_other)
+learn_status_label = ctk.CTkLabel(song_frame, text="", text_color="#8A8A8A")
+save_stems_var = ctk.BooleanVar(value=True)
+save_stems_checkbox = ctk.CTkCheckBox(song_frame, text="Also save all stems", variable=save_stems_var)
+
+# Silence skip: input that stays flat for 0.4 s or longer comes out as true silence
+silence_skip_var = ctk.BooleanVar(value=True)
+silence_skip_checkbox = ctk.CTkCheckBox(
+    pitch_frame, text="Keep silent parts silent (flat for 0.4 s or longer)", variable=silence_skip_var)
+
+# ---- Voice type matching (e.g. baritone -> female) ----
+voice_frame = ctk.CTkFrame(left_frame)
+# Auto pitch: measure the singer's pitch and pick the transpose; the Pitch slider becomes an extra offset
+auto_pitch_var = ctk.BooleanVar(value=False)
+auto_pitch_checkbox = ctk.CTkCheckBox(
+    voice_frame, text="Auto pitch to:", variable=auto_pitch_var)
+target_voice_menu = ctk.CTkOptionMenu(voice_frame, values=["Female", "Male", "Child"])
+target_voice_menu.set("Female")
+# Per phrase: switch whole octaves at pauses when the singer changes register
+per_phrase_var = ctk.BooleanVar(value=True)
+per_phrase_checkbox = ctk.CTkCheckBox(
+    voice_frame, text="Follow register changes per phrase", variable=per_phrase_var)
+# Whole octaves only, so a converted song stays in key with its instrumental
+keep_key_var = ctk.BooleanVar(value=True)
+keep_key_checkbox = ctk.CTkCheckBox(
+    voice_frame, text="Whole octaves only (keeps songs in key)", variable=keep_key_var)
+# Formant pre-shift: >1 makes the input's vocal tract sound smaller (more female) before conversion
+formant_label = ctk.CTkLabel(voice_frame, text="Formant shift: 1.00 (off)")
+formant_entry = ctk.CTkSlider(
+    voice_frame, from_=0.8, to=1.3, number_of_steps=50,
+    command=lambda v: formant_label.configure(
+        text="Formant shift: %.2f%s" % (v, " (off)" if abs(v - 1) < 0.005 else "")))
+formant_entry.set(1.0)
+
 # intiilizing index file widget
 file_index_label = ctk.CTkLabel(right_frame, text=".index File (Recommended)")
 file_index_entry = ctk.CTkEntry(right_frame, width=250)
@@ -731,7 +921,7 @@ import_moodels_button = ctk.CTkButton(right_frame, fg_color="darkred", hover_col
 
 
 # Packing widgets into window
-notes_label.grid(row=1, column=0, columnspan=2, padx=10, pady=(0, 10), sticky="w")
+notes_label.grid(row=1, column=0, columnspan=3, padx=10, pady=(0, 10), sticky="w")
 change_device_label.grid(row=1, column=0, columnspan=2, padx=10, pady=5)
 change_device.grid(row=2, column=0, columnspan=2, padx=10, pady=5)
 last_output_label.grid( pady=10, row=0, column=0)
@@ -752,6 +942,7 @@ f0_pitch_label.grid(padx=10, pady=10, row=3, column=0)
 f0_pitch_entry.grid(padx=10, pady=10, row=3, column=1)
 octave_fix_checkbox.grid(padx=10, pady=5, row=4, column=0)
 max_quality_checkbox.grid(padx=10, pady=5, row=4, column=1)
+silence_skip_checkbox.grid(padx=10, pady=5, row=5, column=0, columnspan=2, sticky="w")
 #0_file_label.grid(padx=10, pady=10)
 #f0_file_entry.grid(padx=10, pady=10)
 file_index_label.grid(padx=10, pady=10)
@@ -760,12 +951,36 @@ file_index_entry.grid(padx=10, pady=10)
 
 index_rate_label.grid(padx=10, pady=10)
 index_rate_entry.grid(padx=10, pady=10)
-run_button.grid(padx=30, pady=30, row=4, column=0, columnspan=2)
+voice_frame.grid(row=4, column=0, padx=10, pady=5, sticky="nsew")
+auto_pitch_checkbox.grid(padx=10, pady=5, row=0, column=0, sticky="w")
+target_voice_menu.grid(padx=10, pady=5, row=0, column=1)
+keep_key_checkbox.grid(padx=10, pady=5, row=1, column=0, columnspan=2, sticky="w")
+per_phrase_checkbox.grid(padx=10, pady=5, row=2, column=0, columnspan=2, sticky="w")
+formant_label.grid(padx=10, pady=5, row=3, column=0)
+formant_entry.grid(padx=10, pady=5, row=3, column=1)
+run_button.grid(padx=30, pady=30, row=5, column=0, columnspan=2)
 output_label.grid(padx=0, pady=10)
 protect_label.grid(padx=10, pady=(10, 0))
 protect_entry.grid(padx=10, pady=10)
 rms_mix_label.grid(padx=10, pady=(10, 0))
 rms_mix_entry.grid(padx=10, pady=10)
+song_frame.grid(row=0, column=2, padx=10, pady=10, sticky="nsew")
+song_mode_checkbox.grid(padx=10, pady=5, row=0, column=0, columnspan=2, sticky="w")
+backing_label.grid(padx=10, pady=5, row=1, column=0, sticky="w")
+backing_mode_menu.grid(padx=10, pady=5, row=1, column=1)
+backing_model_label.grid(padx=10, pady=5, row=2, column=0, sticky="w")
+backing_model_menu.grid(padx=10, pady=5, row=2, column=1)
+dereverb_checkbox.grid(padx=10, pady=5, row=3, column=0, columnspan=2, sticky="w")
+restore_reverb_checkbox.grid(padx=10, pady=5, row=4, column=0, columnspan=2, sticky="w")
+dereverb_backing_checkbox.grid(padx=10, pady=5, row=5, column=0, columnspan=2, sticky="w")
+save_stems_checkbox.grid(padx=10, pady=5, row=6, column=0, columnspan=2, sticky="w")
+learn_header.grid(padx=10, pady=(20, 5), row=7, column=0, columnspan=2, sticky="w")
+learn_mode_label.grid(padx=10, pady=5, row=8, column=0, sticky="w")
+learn_mode_menu.grid(padx=10, pady=5, row=8, column=1)
+rate_last_button.grid(padx=10, pady=5, row=9, column=0)
+rate_other_button.grid(padx=10, pady=5, row=9, column=1)
+learn_status_label.grid(padx=10, pady=5, row=10, column=0, columnspan=2, sticky="w")
+update_learn_status()
 
 apply_quality_mode(max_quality_var.get())  # set precision before any model is loaded
 

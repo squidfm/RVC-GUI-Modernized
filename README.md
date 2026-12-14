@@ -1,18 +1,211 @@
-## What's new in the GUI
+<div align="center">
 
-* **“Max quality (slower)”** checkbox, on by default. It does four things:
-  * Runs everything in full precision.
-  * Merges the RMVPE and crepe pitch trackers. Where they agree, it averages them for steadier pitch. Where one slips an octave, it takes the one that fits the surrounding pitch.
-  * Makes the index search look through 64 clusters instead of 1.
-  * Gives each chunk 4 seconds of context on each side, and converts anything under 100 seconds in one piece.
-* **“Protect consonants/breaths”** slider, default 0.33. This is the upstream RVC feature that stops s/t/k sounds and breaths from going metallic.
-* **“Volume envelope mix”** slider, default 1.0, which means off. Lower values make the output follow the input’s loudness dynamics. This one is a matter of taste, so it’s not part of Max quality.
-* **Clipping guard**. Loud outputs are turned down slightly instead of clipping when saved.
-* **Faster batch runs**. The index file and the RMVPE model now load once instead of for every line.
+<h1>RVC GUI<br><br>
 
+For audio file inference only
 
-Further Plan is to overhaul how octaves are done. A male voice can shift high and low throughout a song. We already got through with the targeted hz. So now a Male Baritone being converted to female is actually convincing and doesnt sound bad anymore. That is something that comes with the update.
+<br>
 
-I also intend to advance the technology to finally get around Harmonics, Autotune, Multiple singers and reverb and echo. Because RVC still struggles with such. Which by the standards of AI today is unacceptable.
-We will research and find a way to include fiixes on these once and for all and eliminate those problems.
-They are old problems. Look at LLM and Image Generation. Meanwhile Voice Conversion is still stuck at the same level as it had been since 2024.
+</div>
+
+A small, simple desktop GUI for converting audio files with RVC (Retrieval-based Voice Conversion) models,
+based on [Tiger14n/RVC-GUI](https://github.com/Tiger14n/RVC-GUI). This version keeps the same simple layout
+and adds better pitch tracking, a max quality mode, voice-type matching, a song mode for backing vocals, reverb and
+echo, learning from your own ratings, and a batch converter.
+
+## GUI
+
+![GUI](docs/GUI1.JPG)
+
+## What's new in this version
+
+* **RMVPE pitch tracking** (now the default). Far fewer octave errors than dio / pm / harvest,
+  where the converted voice suddenly drops an octave on breathy or creaky parts.
+  `rmvpe.pt` (~180 MB) is downloaded automatically the first time it is used.
+* **Fix octave drops**: a guard that repairs stretches where any pitch tracker locked onto
+  half the real pitch. The console reports how much it corrected.
+* **Max quality (slower)**: conversions are not real-time, so this trades speed for quality:
+  * full precision (fp32) instead of the half precision picked for most GPUs,
+  * RMVPE + crepe pitch tracks merged (averaged where they agree, octave slips rejected),
+  * the `.index` feature search looks through 64 clusters instead of 1,
+  * more context around each chunk and bigger chunks (files under 100 s are converted in one piece).
+
+  Expect roughly 2-4x longer conversions. Sized for a 12 GB GPU.
+* **Protect consonants/breaths** (from upstream RVC, default 0.33): keeps s/t/k sounds and breaths
+  from turning metallic. 0.5 = off.
+* **Volume envelope mix** (from upstream RVC, default 1 = off): lower values make the output
+  follow the loudness of the input.
+* **Voice type matching** (e.g. baritone -> female):
+  * **Auto pitch to Female / Male / Child** measures the singer's pitch and picks the transpose
+    (the Pitch slider becomes an extra offset). By default it moves in whole octaves so songs stay in key.
+  * **Follow register changes per phrase**: when the singer moves into a higher or lower register for a
+    section, that phrase gets one octave less/more so it stays inside the voice's range. Switches only
+    happen at pauses, in whole octaves, and short notes don't flip.
+  * **Formant shift** shifts the input's formants before the model reads it, while the pitch still comes
+    from the original. ~1.10-1.15 for male -> female, ~0.9 for female -> male, 1.0 = off.
+* **Song mode** for sung vocal stems with reverb, echo, backing vocals/harmonies and more than one singer:
+  1. lead and backing vocals are split ([becruily's Mel-RoFormer karaoke model](https://huggingface.co/becruily/mel-band-roformer-karaoke)),
+  2. reverb and echo are removed from the lead ([Sucial's dereverb-echo Mel-RoFormer](https://huggingface.co/Sucial/Dereverb-Echo_Mel_Band_Roformer), fused model),
+  3. the original reverb/echo is measured as an impulse response,
+  4. each part is converted on its own (wide/panned harmonies left and right separately, so they stay separate voices),
+     optionally with a **different model for the backing voice / second singer**,
+  5. the measured reverb/echo is put back on the converted voice and everything is remixed, keeping the original panning.
+
+  Output is 44.1 kHz stereo; with "Also save all stems" every intermediate part is saved in a `<name>_stems` folder.
+  The two separation models (~2.2 GB) and two small Python packages download automatically on first use.
+* **Keep silent parts silent**: where the input is flat (below -60 dBFS) for 0.4 s or longer, the output is
+  true silence instead of the noise RVC sometimes invents there. Shorter gaps, like a breath mid-phrase, are left alone.
+* **Learns from your ratings**: conversions are made section by section, you score sections from 0 to 1 in a
+  rating window, and it learns which settings work best for each kind of passage (see below).
+* **Clipping guard**: loud results are scaled down slightly instead of clipping when saved.
+* **Batch conversion** of whole folders with `RVC-Batch.bat` / `rvc_batch.py` (see below).
+* The window sizes itself to fit its contents (no more cut-off right panel on scaled displays).
+
+## Why this project
+
+RVC still struggles with harmonies, autotune, multiple singers, reverb and echo - by the standards of AI today that
+is unacceptable. They are old problems. Look at LLMs and image generation; meanwhile voice conversion has been stuck
+at the same level since 2024. This fork is about fixing those problems once and for all.
+
+Status in this version:
+
+* **Octaves / voice type** - done: a male baritone converted to a female voice is now convincing, including singers
+  who move higher and lower during a song (auto pitch + per-phrase octaves + formant shift).
+* **Harmonies / backing vocals and multiple singers** - addressed in song mode: lead and backing are split and converted
+  separately, wide harmonies left and right separately, optionally with a second model for the second singer.
+* **Reverb and echo** - addressed in song mode: removed before converting the lead and put back afterwards.
+* **Autotune** - not specifically addressed yet.
+* **Self-improvement** - you rate sections of a conversion and it learns which settings work best for which passages.
+
+The benchmark for "done" is Bohemian Rhapsody.
+
+## Preparing the environment
+
+* Install Python 3.9 (3.8-3.10 should work) if you have not.
+* Execute these commands (Windows with an Nvidia card):
+
+```bash
+python -m pip install -U pip setuptools wheel
+pip install -U torch torchaudio --index-url https://download.pytorch.org/whl/cu118
+pip install -r requirements.txt
+```
+
+* Download [hubert_base.pt](https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/hubert_base.pt)
+  and place it in the root folder.
+* Put `ffmpeg.exe` in the root folder or on your PATH.
+* `rmvpe.pt` downloads itself on first use. To place it manually, get it from
+  [here](https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/rmvpe.pt) and put it in the root folder.
+
+Start the GUI with:
+
+```bash
+python rvcgui.py
+```
+
+or run `RVC-GUI.bat` (it uses a bundled `runtime\python.exe` if there is one, otherwise the system Python).
+
+## Loading models
+
+Use the import button to import a model from a zip file:
+
+* The .zip must contain the ".pth" weight file.
+* The .zip is recommended to contain the feature retrieval file ".index".
+
+Or place the model manually in `models/`:
+
+```
+models
+├───Person1
+│   ├───xxxx.pth
+│   └───xxxx.index
+└───Person2
+    ├───xxxx.pth
+    └───...
+```
+
+## Recommended settings
+
+| Setting | Recommended | Notes |
+|---|---|---|
+| F0 method | rmvpe | With Max quality on, rmvpe is merged with crepe automatically. |
+| Fix octave drops | on | Turn off for a line that really is meant to jump down an octave. |
+| Max quality | on | Turn off for quick previews. |
+| Protect consonants/breaths | 0.33 | Lower if breaths still sound robotic, 0.5 to disable. |
+| Feature retrieval rate | 0.4-0.75 | Higher = closer to the model's timbre, but can add artifacts. |
+| Volume envelope mix | 1 (off) | Try 0.25-0.5 to keep the input's dynamics. |
+| Auto pitch | target voice type | Leave off when source and model are the same voice type. |
+| Formant shift | 1.10-1.15 (male -> female) | Above ~1.25 it can turn chipmunky. |
+
+## Song mode
+
+Tick **Song mode** (right-hand column) when converting a sung vocal stem (already split from the instrumental).
+
+| Option | What it does |
+|---|---|
+| Backing vocals: Convert / Keep original / Remove | What happens to the backing vocals and harmonies. |
+| Backing voice model | "Same as lead", or another model for a second singer / the backing voice. |
+| Remove reverb/echo before converting | RVC converts the dry voice, which avoids smeared, warbly results. |
+| Also remove reverb from backing | Off by default: the reverb remover also strips harmony voices (in testing it removed ~12% of a dry two-voice harmony stem), so backing is converted with its reverb unless you turn this on. |
+| Put the original reverb/echo back afterwards | The measured reverb/echo is applied to the converted voice, so it sits in the mix like the original. |
+| Also save all stems | Writes every part (original, dry, reverb, converted) to a `<name>_stems` folder. |
+
+Auto pitch, per-phrase octaves and the formant shift apply to each part separately, so a baritone lead and higher
+backing voices each land in the target voice's range. Notes: two lead singers singing at the *same time* in the same
+range end up in the same part and are converted with one voice; the separation models are licensed for non-commercial
+use (dereverb model: CC BY-NC-SA 4.0).
+
+## Learning from your ratings
+
+The conversion is split into sections at the pauses (gaps of 0.25 s or more; phrases shorter than 1 s join a
+neighbour). Each section is converted with its own settings and the sections are joined with short cross-fades in
+the middle of the pauses, so the voice itself is never cut. Pitch (auto pitch, per-phrase octaves) is planned once
+for the whole file, so all sections stay in key.
+
+1. Pick **Settings per section: Explore (try variations)** and convert. Every section gets small variations of your
+   settings: index rate (yours, -0.2, +0.2), protect (0.25 / 0.33 / 0.5), formant shift (yours, -0.05, +0.05),
+   pitch method (rmvpe / hybrid) and volume mix (1.0 / 0.6).
+2. Click **Rate last conversion...**. Click a section to hear it (**O** plays the original for comparison), press
+   **1-5** to rate it 0 / 0.25 / 0.5 / 0.75 / 1 (it moves on and plays the next one), or use the slider.
+   You don't have to rate every section. Click **Save & learn**.
+3. The learner works out, for each passage type, which setting values you rated above or below that song's average.
+   A passage type is: lead or backing, the register the model has to sing in (low under 200 Hz, mid, high over
+   400 Hz) and clear or breathy singing. What it has learned is shown at the bottom of the rating window.
+4. Keep converting and rating in Explore mode while it learns; switch to **Use best known** for final renders.
+   It only moves away from your own setting when your ratings clearly show it sounds better.
+
+Ratings are stored in `learning/ratings.jsonl`; each conversion writes `<output>.sections.json` next to the output,
+so older conversions can be rated later with **Rate a conversion...**. Rating the same conversion again replaces its
+earlier ratings. In a simulation with a listener who had hidden preferences, "Use best known" got about half of the
+possible improvement after 3 rated songs and about 85% after 12.
+
+## Batch conversion
+
+Open `RVC-Batch.bat` in a text editor and fill in the settings at the top (model folder name, input folder,
+pitch, quality...). Then double-click it, or drag a folder of audio files onto it. Leave `MODEL` empty
+and run it once to list the available model names.
+
+It converts every audio file in the folder (subfolders included), keeps the same file names and structure,
+skips files that are already converted, and writes a `batch_log.csv`. At the end it lists the files where the
+octave guard had to repair the pitch, so you know which ones to give a listen.
+
+Or call the script directly:
+
+```bash
+python rvc_batch.py --list-models
+python rvc_batch.py --model MyVoice --input D:\lines --output D:\lines_converted --pitch -3
+python rvc_batch.py --help
+```
+
+Useful options: `--quality max|normal`, `--method rmvpe|hybrid|harvest|crepe|...`, `--index-rate`,
+`--protect`, `--rms-mix`, `--auto-pitch off|female|male|child`, `--no-per-phrase`, `--no-silence-skip`, `--learn off|explore|best`, `--song-mode`, `--backing convert|keep|remove`, `--backing-model`, `--no-dereverb`, `--dereverb-backing`, `--no-restore-reverb`, `--no-stems`, `--any-semitone`, `--formant`, `--octave-fix down|both|off`, `--sr model|source|44100`, `--overwrite`, `--cpu`.
+
+## Credits
+
+* GUI: [Tiger14n/RVC-GUI](https://github.com/Tiger14n/RVC-GUI)
+* Voice conversion, RMVPE, protect and volume envelope code:
+  [RVC-Project/Retrieval-based-Voice-Conversion-WebUI](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI) (MIT)
+* Mel-Band RoFormer model code: [ZFTurbo/Music-Source-Separation-Training](https://github.com/ZFTurbo/Music-Source-Separation-Training) (MIT),
+  based on [lucidrains/BS-RoFormer](https://github.com/lucidrains/BS-RoFormer) (MIT)
+* Karaoke model: [becruily](https://huggingface.co/becruily/mel-band-roformer-karaoke); dereverb/echo model:
+  [Sucial](https://huggingface.co/Sucial/Dereverb-Echo_Mel_Band_Roformer) (CC BY-NC-SA 4.0)
+* crepe pitch tracking: [torchcrepe](https://github.com/maxrmorrison/torchcrepe)

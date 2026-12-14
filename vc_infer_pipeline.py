@@ -117,6 +117,147 @@ def combine_f0(f0_main, f0_second, agree_cents=50):
     return out
 
 
+# Median pitch to aim for with auto pitch. With octave steps the exact value matters little;
+# it only decides which octave the voice lands in.
+VOICE_TARGETS = {"female": 300.0, "male": 150.0, "child": 400.0}
+
+
+def median_pitch(f0):
+    """Median of the voiced frames in Hz (geometric), or 0 if there is too little voice."""
+    f0 = np.asarray(f0)
+    v = f0[f0 > 0]
+    if len(v) < 10:
+        return 0.0
+    return float(2 ** np.median(np.log2(v)))
+
+
+def auto_transpose(f0, target_hz, step=12):
+    """Semitones that move the singer's median pitch closest to target_hz.
+    step=12 only moves by whole octaves, so a song stays in key with its instrumental."""
+    src = median_pitch(f0)
+    if not src or not target_hz:
+        return 0
+    semis = 12 * np.log2(target_hz / src)
+    step = max(1, int(step))
+    return int(np.round(semis / step) * step)
+
+
+def split_phrases(f0, max_gap=25):
+    """Voiced runs of a 100 fps pitch track, joined across gaps shorter than max_gap frames.
+    Returns a list of (start, end) frame ranges."""
+    voiced = np.asarray(f0) > 0
+    idx = np.flatnonzero(voiced)
+    if len(idx) == 0:
+        return []
+    phrases, start, prev = [], idx[0], idx[0]
+    for i in idx[1:]:
+        if i - prev > max_gap:
+            phrases.append((start, prev + 1))
+            start = i
+        prev = i
+    phrases.append((start, prev + 1))
+    return phrases
+
+
+def plan_phrase_octaves(f0, target_hz, base_shift, range_oct=0.5, switch_cost=0.5, max_gap=25):
+    """Choose, per phrase, base_shift or one octave less/more, so each phrase lands inside
+    target_hz +- range_oct octaves. Dynamic programming over the phrases: a phrase pays for
+    the time it spends outside the range, and every octave switch costs `switch_cost`
+    (in "seconds a full octave off"), so short excursions or single notes don't flip-flop.
+    Returns (per-frame octave offsets as an int array, number of switches)."""
+    f0 = np.asarray(f0, dtype=np.float64)
+    out = np.zeros(len(f0), dtype=np.int64)
+    phrases = split_phrases(f0, max_gap)
+    if not phrases or not target_hz:
+        return out, 0
+    t = np.log2(target_hz)
+    cands = np.array([-1, 0, 1])
+    costs = []
+    for s, e in phrases:
+        v = f0[s:e]
+        v = v[v > 0]
+        m = np.median(np.log2(v)) + base_shift / 12.0
+        dur = len(v) / 100.0
+        dev = m + cands - t
+        over = np.maximum(0.0, np.abs(dev) - range_oct)
+        costs.append(dur * (4.0 * over ** 2 + 0.05 * dev ** 2))
+    costs = np.array(costs)  # (n_phrases, 3)
+    n = len(phrases)
+    # starting away from the base shift also counts as a switch
+    acc = costs[0] + switch_cost * (cands != 0)
+    back = np.zeros((n, 3), dtype=np.int64)
+    for p in range(1, n):
+        trans = acc[:, None] + switch_cost * (cands[:, None] != cands[None, :])
+        back[p] = trans.argmin(0)
+        acc = trans.min(0) + costs[p]
+    choice = np.zeros(n, dtype=np.int64)
+    choice[-1] = acc.argmin()
+    for p in range(n - 1, 0, -1):
+        choice[p - 1] = back[p, choice[p]]
+    octs = cands[choice]
+    # apply per phrase; unvoiced frames between phrases take the following phrase's value
+    for (s, e), o in zip(phrases, octs):
+        out[s:e] = o
+    for i in range(len(phrases) - 1):
+        out[phrases[i][1]:phrases[i + 1][0]] = octs[i + 1]
+    switches = int(np.sum(octs[1:] != octs[:-1]) + (octs[0] != 0))
+    return out, switches
+
+
+def silence_gain(audio, sr, min_len=0.4, thresh_db=-60.0, frame=0.005, fade=0.01):
+    """Gain curve (same length as audio): 0 inside stretches where the input stays below
+    thresh_db (peak) for at least min_len seconds, 1 elsewhere. The 10 ms fades sit inside
+    the silent stretch, so no part of the actual voice is touched.
+    Returns None when nothing qualifies."""
+    a = np.abs(np.asarray(audio, dtype=np.float64))
+    n = len(a)
+    hop = max(1, int(frame * sr))
+    nfr = n // hop
+    if nfr == 0:
+        return None
+    peaks = a[:nfr * hop].reshape(nfr, hop).max(axis=1)
+    quiet = peaks < 10 ** (thresh_db / 20.0)
+    # a gap of exactly min_len may cover one partial frame at each edge, so allow for that
+    min_fr = max(1, int(np.floor(min_len / frame + 1e-9)) - 1)
+    gain = np.ones(n, dtype=np.float32)
+    found = False
+    i = 0
+    while i < nfr:
+        if not quiet[i]:
+            i += 1
+            continue
+        j = i
+        while j < nfr and quiet[j]:
+            j += 1
+        if j - i >= min_fr:
+            s0, e0 = i * hop, (n if j == nfr else j * hop)
+            f = min(int(fade * sr), (e0 - s0) // 4)
+            seg = np.zeros(e0 - s0, dtype=np.float32)
+            if f > 0:
+                if s0 > 0:
+                    seg[:f] = np.linspace(1, 0, f)
+                if e0 < n:
+                    seg[-f:] = np.linspace(0, 1, f)
+            gain[s0:e0] = seg
+            found = True
+        i = j
+    return gain if found else None
+
+
+def shift_formants(audio16k, ratio, pitch_floor=60, pitch_ceiling=1000):
+    """Shift the formants (vocal tract 'size') by `ratio` without changing pitch or timing,
+    using Praat's Change Gender. >1 = smaller/higher (more female), <1 = larger (more male)."""
+    import parselmouth
+    from parselmouth.praat import call
+    snd = parselmouth.Sound(np.asarray(audio16k, dtype=np.float64), sampling_frequency=16000)
+    out = call(snd, "Change gender", pitch_floor, pitch_ceiling, float(ratio), 0, 1, 1)
+    y = out.values[0]
+    n = len(audio16k)
+    if len(y) < n:
+        y = np.pad(y, (0, n - len(y)))
+    return y[:n].astype(np.asarray(audio16k).dtype)
+
+
 def fix_octave_errors(f0, mode="down", jump=0.5, threshold=0.7):
     """Repair stretches where the pitch tracker locked onto half (or double) the real pitch.
 
@@ -194,6 +335,19 @@ class VC(object):
         self.protect = 0.33        # <0.5: keep breaths/consonants from the source (upstream default 0.33)
         self.rms_mix_rate = 1.0    # 1 = output loudness envelope (off); lower = follow the input's dynamics
         self.crepe_batch = 512
+        # Voice-type matching (e.g. baritone -> female)
+        self.auto_pitch = False    # pick the transpose from the singer's measured pitch
+        self.target_hz = 300.0     # median pitch to aim for (VOICE_TARGETS)
+        self.auto_step = 12        # 12 = whole octaves (keeps songs in key), 1 = any semitone
+        self.formant_ratio = 1.0   # >1 shifts the input's formants up before the model reads it
+        self.per_phrase = True     # with auto pitch: switch octaves per phrase for register changes
+        self.range_oct = 0.5       # +- octaves around the target that count as comfortable
+        self.silence_skip = True     # flat input stretches >= silence_min come out silent
+        self.silence_min = 0.4       # seconds; shorter gaps (breaths) are left alone
+        self.silence_db = -60.0      # input peak below this counts as flat
+        self.last_silence_skipped = 0.0
+        self.last_auto_shift = 0
+        self.last_phrase_switches = 0
 
     def get_f0_rmvpe(self, x, f0_min, f0_max, p_len):
         model = get_rmvpe(self.device, self.is_half)
@@ -332,7 +486,29 @@ class VC(object):
                 "Octave guard: corrected %d pitch frames (%.2f s) that had dropped/jumped an octave"
                 % (self.last_octave_fixes, self.last_octave_fixes / 100.0)
             )
-        f0 *= pow(2, f0_up_key / 12)
+        self.last_auto_shift = 0
+        self.last_phrase_switches = 0
+        shift = f0_up_key
+        if self.auto_pitch:
+            auto = auto_transpose(f0, self.target_hz, self.auto_step)
+            src = median_pitch(f0)
+            if src:
+                print("Auto pitch: singer median %.0f Hz, target %.0f Hz -> %+d semitones (plus %+d manual)"
+                      % (src, self.target_hz, auto, f0_up_key))
+            self.last_auto_shift = auto
+            shift = f0_up_key + auto
+            if self.per_phrase:
+                # whole-octave corrections per phrase, so register changes stay inside the voice's range
+                octs, n_sw = plan_phrase_octaves(f0, self.target_hz, shift, self.range_oct)
+                self.last_phrase_switches = n_sw
+                if n_sw:
+                    moved = (octs != 0) & (f0 > 0)
+                    print("Per-phrase octaves: %d switch(es), %.1f s sung an octave %s"
+                          % (n_sw, moved.sum() / 100.0,
+                             "lower/higher" if (octs > 0).any() and (octs < 0).any()
+                             else ("lower" if (octs < 0).any() else "higher")))
+                shift = shift + 12 * octs
+        f0 *= np.power(2.0, np.asarray(shift, dtype=np.float64) / 12)
         # with open("test.txt","w")as f:f.write("\n".join([str(i)for i in f0.tolist()]))
         tf0 = self.sr // self.window  # 每秒f0点数
         if inp_f0 is not None:
@@ -477,6 +653,7 @@ class VC(object):
         crepe_hop_length,
         f0_file=None,
     ):
+        audio_in = np.asarray(audio)  # untouched input, used to find silent stretches
         if (
             file_index != ""
             # and file_big_npy != ""
@@ -533,6 +710,12 @@ class VC(object):
             pitchf = pitchf[:p_len]
             pitch = torch.tensor(pitch, device=self.device).unsqueeze(0).long()
             pitchf = torch.tensor(pitchf, device=self.device, dtype=torch.float32).unsqueeze(0).float()
+        # Formant pre-shift: the model reads its content features from a formant-shifted copy,
+        # while the pitch above came from the original audio.
+        if abs(self.formant_ratio - 1.0) > 0.005:
+            print("Formant pre-shift: x%.2f" % self.formant_ratio)
+            audio_feat = shift_formants(audio, self.formant_ratio)
+            audio_pad = np.pad(audio_feat, (self.t_pad, self.t_pad), mode="reflect")
         t2 = ttime()
         times[1] += t2 - t1
         for t in opt_ts:
@@ -605,6 +788,17 @@ class VC(object):
         audio_opt = np.concatenate(audio_opt)
         if self.rms_mix_rate < 1:
             audio_opt = change_rms(audio, 16000, audio_opt, self.tgt_sr, self.rms_mix_rate)
+        self.last_silence_skipped = 0.0
+        if self.silence_skip:
+            # stretches where the input is flat for >= silence_min seconds come out as true silence
+            # (RVC otherwise sometimes invents noise there); shorter gaps such as breaths are kept
+            gain = silence_gain(audio_in, 16000, self.silence_min, self.silence_db)
+            if gain is not None:
+                self.last_silence_skipped = float((gain < 0.5).sum()) / 16000.0
+                g = np.interp(np.arange(len(audio_opt)) * (16000.0 / self.tgt_sr),
+                              np.arange(len(gain)), gain)
+                audio_opt = (audio_opt * g).astype(audio_opt.dtype)
+                print("Silence skip: %.1f s of flat input left silent" % self.last_silence_skipped)
         # avoid hard clipping when the file is written as 16-bit
         peak = np.abs(audio_opt).max() if len(audio_opt) else 0
         if peak > 0.99:

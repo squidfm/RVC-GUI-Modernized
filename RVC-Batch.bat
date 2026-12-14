@@ -25,6 +25,18 @@ REM Volume envelope mix 0.0 - 1.0 (1 = off, lower = follow the input's loudness)
 set "RMS_MIX=1"
 REM Octave guard: down (fix octave drops), both, off
 set "OCTAVE_FIX=down"
+REM Auto pitch: off, female, male, child (PITCH is then added on top; follows register changes per phrase)
+set "AUTO_PITCH=off"
+REM Formant shift: 1 = off, ~1.1-1.15 for male -> female, ~0.9 for female -> male
+set "FORMANT=1"
+REM Song mode: 1 = split lead/backing, remove + restore reverb/echo (for sung vocal stems), 0 = off
+set "SONG_MODE=0"
+REM Song mode backing vocals: convert, keep, remove
+set "BACKING=convert"
+REM Song mode: model folder for the backing voice / second singer (empty = same as MODEL)
+set "BACKING_MODEL="
+REM Learning: off, explore (try variations, rate them in the GUI), best (use what it learned)
+set "LEARN=off"
 REM Output sample rate: model, source (match each input file), or a number like 44100
 set "SR=model"
 REM =============================================
@@ -49,8 +61,11 @@ if not exist "%INPUT%" (
     exit /b
 )
 
-set ARGS=--model "%MODEL%" --input "%INPUT%" --pitch %PITCH% --method %METHOD% --quality %QUALITY% --index-rate %INDEX_RATE% --protect %PROTECT% --rms-mix %RMS_MIX% --octave-fix %OCTAVE_FIX% --sr %SR%
+set ARGS=--model "%MODEL%" --input "%INPUT%" --pitch %PITCH% --method %METHOD% --quality %QUALITY% --index-rate %INDEX_RATE% --protect %PROTECT% --rms-mix %RMS_MIX% --octave-fix %OCTAVE_FIX% --auto-pitch %AUTO_PITCH% --formant %FORMANT% --sr %SR%
 if not "%OUTPUT%"=="" set ARGS=%ARGS% --output "%OUTPUT%"
+set ARGS=%ARGS% --learn %LEARN%
+if "%SONG_MODE%"=="1" set ARGS=%ARGS% --song-mode --backing %BACKING%
+if "%SONG_MODE%"=="1" if not "%BACKING_MODEL%"=="" set ARGS=%ARGS% --backing-model "%BACKING_MODEL%"
 
 "%PY%" rvc_batch.py %ARGS%
 pause
