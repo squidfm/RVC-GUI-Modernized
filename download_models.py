@@ -3,6 +3,8 @@
     python download_models.py required   hubert_base.pt and rmvpe.pt (needed for every conversion)
     python download_models.py song       song-mode models: lead/backing split + reverb/echo removal (~2.1 GB)
     python download_models.py fullsong   full-song splitting: vocals / instrumental (~0.5 GB)
+    python download_models.py singers    splitting backing vocals into individual singers + the singer
+                                         trainer's voice model (~0.3 GB)
 
 Files that are already there and complete are skipped. Run from the program folder
 (download_models.bat does that).
@@ -33,6 +35,14 @@ GROUPS = {
         ("models_sep/inst_gaboxFlowersV10.ckpt",
          HF + "GaboxR67/MelBandRoformers/resolve/main/melbandroformers/instrumental/inst_gaboxFlowersV10.ckpt",
          489571079, "fe3aa51927beb60ff345b8b672c11760fb8bdaa6039d8c61631416a5b4f7a047"),
+    ],
+    "singers": [
+        ("models_sep/medleyvox_duet_isrnet.pth",
+         HF + "Cyru5/MedleyVox/resolve/main/singing_librispeech_ft_iSRNet/vocals.pth",
+         234342355, "a46b206f4185cd01639cb7ce791a4d50bae2833b02483e6e3de85bc03938e820"),
+        ("models_sep/singer_identity_contrastive_vc.ts",
+         HF + "BernardoTorres/singer-identity/resolve/main/contrastive-vc/model.ts",
+         38969566, "7063f1ffff6855495636ba9d863ca932b711dc0bb83a7f5691e62a596dd18c50"),
     ],
 }
 

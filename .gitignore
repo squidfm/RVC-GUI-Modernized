@@ -19,3 +19,4 @@ ffmpeg.exe
 /python39/
 python-3.9.13-amd64.exe
 *.part
+detector/*_before_*.npz

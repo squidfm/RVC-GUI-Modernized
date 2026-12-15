@@ -41,6 +41,12 @@ REM Song mode: also save all stems (1) or only the finished mix (0)
 set "STEMS=0"
 REM Song mode: model folder for the backing voice / second singer (empty = same as MODEL)
 set "BACKING_MODEL="
+REM Song mode: split the backing vocals into this many singers (1 = no split, 2-4, or auto).
+REM The lead is never split. Singers are numbered from the highest voice to the lowest.
+set "BACKING_SINGERS=1"
+REM Song mode: what each backing singer gets, highest voice first, comma-separated:
+REM a model folder name, same (= BACKING_MODEL or MODEL), keep or remove. Example: Melony,same,keep
+set "SINGER_MODELS="
 REM Learning: off, explore (try variations, rate them in the GUI), best (use what it learned)
 set "LEARN=off"
 REM Output sample rate: model, source (match each input file), or a number like 44100
@@ -75,6 +81,8 @@ if "%SONG_MODE%"=="1" set ARGS=%ARGS% --song-mode --backing %BACKING%
 if "%FULL_SONG%"=="1" set ARGS=%ARGS% --full-song
 if not "%STEMS%"=="1" set ARGS=%ARGS% --no-stems
 if "%SONG_MODE%"=="1" if not "%BACKING_MODEL%"=="" set ARGS=%ARGS% --backing-model "%BACKING_MODEL%"
+if "%SONG_MODE%"=="1" set ARGS=%ARGS% --backing-singers %BACKING_SINGERS%
+if "%SONG_MODE%"=="1" if not "%SINGER_MODELS%"=="" set ARGS=%ARGS% --singer-models "%SINGER_MODELS%"
 
 "%PY%" rvc_batch.py %ARGS%
 pause

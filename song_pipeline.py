@@ -236,7 +236,8 @@ def ensure_sep_deps():
 def convert_song(input_path, out_path, lead_bundle, hubert, settings, device,
                  backing_mode="convert", backing_bundle=None, dereverb=True,
                  restore_reverb=True, dereverb_backing=False, write_stems=True, log=print,
-                 learn_mode="off", learner=None, full_song=False, split_backing=True):
+                 learn_mode="off", learner=None, full_song=False, split_backing=True,
+                 backing_singers=1, singer_choices=None):
     """Convert a vocal stem in song mode.
 
     full_song     : the input is a whole song: split off the instrumental first (Gabox flowers v10),
@@ -246,6 +247,11 @@ def convert_song(input_path, out_path, lead_bundle, hubert, settings, device,
 
     settings      : dict(pitch, method, index_rate, crepe_hop) for vc.pipeline
     backing_mode  : "convert" (same model or backing_bundle), "keep" (original backing), "remove"
+    backing_singers: 1 = the backing is one part (one model); 2-4 = split the backing (never the
+                     lead) into that many singers; 0 = detect how many. Singers are numbered from
+                     the highest voice to the lowest.
+    singer_choices: per backing singer (in that order): None = backing_bundle (or the lead's model),
+                    "keep" = original voice, "remove" = leave out, or an RVC bundle
     dereverb_backing: off by default - tested: the dereverb model also strips harmony voices
                       (kept only ~88% of a completely dry two-voice harmony stem), so the backing
                       is converted with its reverb instead of losing parts of the harmonies
@@ -297,18 +303,54 @@ def convert_song(input_path, out_path, lead_bundle, hubert, settings, device,
     else:
         lead, backing, has_backing = x, None, False
 
-    # 2) reverb / echo removal
+    # 1b) split the backing (never the lead) into its singers
     parts = {"lead": {"orig": lead}}
-    if has_backing:
+    singer_parts = {}
+    if has_backing and backing_mode == "convert" and backing_singers != 1:
+        import singer_sep
+        log("Splitting the backing vocals into singers (%s)..." %
+            ("detecting how many" if not backing_singers else "%d singers" % backing_singers))
+        try:
+            import singer_detect
+            key = singer_detect.file_key(input_path)
+        except Exception:
+            key = None
+        layers, info = singer_sep.split_singers(backing, backing_singers, device, SR, log, label_key=key)
+        singer_sep.unload_models()
+        notes = []
+        for f in info["median_hz"]:
+            try:
+                import librosa
+                notes.append(librosa.hz_to_note(f) if f > 0 else "-")
+            except Exception:
+                notes.append("%d Hz" % f)
+        log("  %d backing singer%s, highest to lowest voice: %s" %
+            (info["count"], "" if info["count"] == 1 else "s", ", ".join(notes)))
+        choices = list(singer_choices or [])
+        for i, layer in enumerate(layers):
+            nm = "backing %d" % (i + 1)
+            stems["1_%s_original" % nm.replace(" ", "_singer")] = layer
+            ch = choices[i] if i < len(choices) else None
+            if ch == "remove":
+                log("  %s: removed" % nm)
+                continue
+            if rms(layer) < 0.02 * rms(backing):
+                ch = "keep"  # hardly anything there - not worth a conversion
+            parts[nm] = {"orig": layer}
+            singer_parts[nm] = ch
+    elif has_backing:
         parts["backing"] = {"orig": backing}
+
+    # 2) reverb / echo removal
     for name, p in parts.items():
-        if dereverb and (name == "lead" or (dereverb_backing and backing_mode == "convert")):
+        if dereverb and (name == "lead" or (dereverb_backing and backing_mode == "convert"
+                                            and singer_parts.get(name) != "keep")):
             log("Removing reverb/echo from %s..." % name)
             dry = rs.separate("dereverb", p["orig"], device, prog("%s reverb removal" % name))["dry"]
             p["dry"] = dry
             p["wet_part"] = p["orig"] - dry
-            stems["2_%s_dry" % name] = dry
-            stems["2_%s_reverb_echo" % name] = p["wet_part"]
+            stems["2_%s_dry" % name.replace(" ", "_singer")] = dry
+            stems["2_%s_reverb_echo" % name.replace(" ", "_singer")] = p["wet_part"]
             if restore_reverb:
                 p["ir"] = estimate_reverb_ir(dry, p["wet_part"])
         else:
@@ -321,10 +363,15 @@ def convert_song(input_path, out_path, lead_bundle, hubert, settings, device,
     out_parts = {}
     section_records = []
     for name, p in parts.items():
-        if name == "backing" and backing_mode == "keep":
+        if (name == "backing" and backing_mode == "keep") or singer_parts.get(name) == "keep":
             out_parts[name] = p["orig"]
             continue
-        bundle = backing_bundle if (name == "backing" and backing_bundle is not None) else lead_bundle
+        if isinstance(singer_parts.get(name), dict):
+            bundle = singer_parts[name]
+        elif name != "lead" and backing_bundle is not None:
+            bundle = backing_bundle
+        else:
+            bundle = lead_bundle
         if bundle is not lead_bundle:
             copy_vc_settings(lead_bundle["vc"], bundle["vc"])
         src = p["dry"]
@@ -341,7 +388,8 @@ def convert_song(input_path, out_path, lead_bundle, hubert, settings, device,
             if learner is not None and learn_mode != "off":
                 import sectioned
                 y, recs = sectioned.convert_sectioned(bundle, hubert, resample(ch, SR, 16000), settings,
-                                                      learner, learn_mode, part=name,
+                                                      learner, learn_mode,
+                                                      part="lead" if name == "lead" else "backing",
                                                       channel=(ci if len(chans) > 1 else None), log=log)
                 section_records.extend(recs)
                 sr_t = bundle["tgt_sr"]
@@ -358,13 +406,13 @@ def convert_song(input_path, out_path, lead_bundle, hubert, settings, device,
         active = g > 0.5
         if active.any():
             conv *= rms(src[:, active]) / max(rms(conv[:, active]), 1e-9)
-        stems["3_%s_converted_dry" % name] = conv
+        stems["3_%s_converted_dry" % name.replace(" ", "_singer")] = conv
         if "ir" in p:
             wet = apply_reverb(conv, p["ir"])
-            stems["4_%s_converted_reverb_echo" % name] = wet
+            stems["4_%s_converted_reverb_echo" % name.replace(" ", "_singer")] = wet
             conv = conv + wet
         out_parts[name] = conv
-        stems["5_%s_converted" % name] = conv
+        stems["5_%s_converted" % name.replace(" ", "_singer")] = conv
 
     mix = sum(out_parts.values())
     # where the original vocal file is flat for >= 0.4 s the result is silent too

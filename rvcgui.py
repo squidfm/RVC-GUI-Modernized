@@ -347,6 +347,8 @@ def refresh_model_list():
     model_list.configure(values=model_folders)
     model_list.update()
     backing_model_menu.configure(values=["Same as lead"] + model_folders)
+    for m in singer_menus:
+        m.configure(values=SINGER_FIXED + model_folders)
 
 def browse_zip():
     global zip_file
@@ -558,12 +560,41 @@ def run_song_mode(input_audio, out_file, f0_pitch, f0_method, file_index, index_
         backing_choice = backing_mode_menu.get()
         backing_mode = {"Convert": "convert", "Keep original": "keep", "Remove": "remove"}[backing_choice]
         backing_bundle = None
+        backing_pth = None
         other = backing_model_menu.get()
         if backing_mode == "convert" and other != "Same as lead":
             pth = model_pth_in_folder(other)
             if pth and os.path.normpath(pth) != os.path.normpath(pth_file_path):
                 print("Backing vocals use model:", pth)
                 backing_bundle = song_pipeline.load_rvc_bundle(pth, config)
+                backing_pth = pth
+        # several backing singers, each with their own model
+        n_singers = SINGER_COUNTS[singers_menu.get()]
+        singer_choices = None
+        if song_mode_var.get() and backing_mode == "convert" and n_singers != 1:
+            singer_choices = []
+            loaded = {}
+            for i in range(4 if n_singers == 0 else n_singers):
+                v = singer_menus[i].get()
+                if v == "Same as backing model":
+                    singer_choices.append(None)
+                elif v == "Keep original":
+                    singer_choices.append("keep")
+                elif v == "Remove":
+                    singer_choices.append("remove")
+                else:
+                    pth = model_pth_in_folder(v)
+                    if not pth:
+                        singer_choices.append(None)
+                    elif os.path.normpath(pth) == os.path.normpath(pth_file_path):
+                        singer_choices.append(lead_bundle)
+                    elif backing_pth and os.path.normpath(pth) == os.path.normpath(backing_pth):
+                        singer_choices.append(backing_bundle)
+                    else:
+                        if pth not in loaded:
+                            print("Backing singer %d uses model: %s" % (i + 1, pth))
+                            loaded[pth] = song_pipeline.load_rvc_bundle(pth, config)
+                        singer_choices.append(loaded[pth])
         settings = dict(pitch=f0_pitch, method=f0_method, index_rate=index_rate, crepe_hop=crepe_hop_length)
         song = song_mode_var.get()
         full = full_song_var.get()
@@ -573,8 +604,9 @@ def run_song_mode(input_audio, out_file, f0_pitch, f0_method, file_index, index_
             dereverb=song and dereverb_var.get(), restore_reverb=song and restore_reverb_var.get(),
             dereverb_backing=song and dereverb_backing_var.get(),
             learn_mode=learn_mode_value(), learner=learner_obj,
-            write_stems=save_stems_var.get(), full_song=full, split_backing=song)
-        del backing_bundle
+            write_stems=save_stems_var.get(), full_song=full, split_backing=song,
+            backing_singers=n_singers if song else 1, singer_choices=singer_choices)
+        del backing_bundle, singer_choices
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
         remember_sections(out_file)
@@ -803,6 +835,37 @@ backing_mode_menu.set("Convert")
 backing_model_label = ctk.CTkLabel(song_frame, text="Backing voice model:")
 backing_model_menu = ctk.CTkOptionMenu(song_frame, values=["Same as lead"] + model_folders)
 backing_model_menu.set("Same as lead")
+# several backing singers: the backing stem (never the lead) is split into one layer per singer,
+# numbered from the highest voice to the lowest, and each can get its own model
+SINGER_COUNTS = {"1 (one part, one model)": 1, "Auto-detect": 0, "2": 2, "3": 3, "4": 4}
+SINGER_FIXED = ["Same as backing model", "Keep original", "Remove"]
+singers_label = ctk.CTkLabel(song_frame, text="Backing singers:")
+
+
+def on_singers_change(choice=None):
+    k = SINGER_COUNTS[singers_menu.get()]
+    rows = 4 if k == 0 else (k if k > 1 else 0)
+    for i, (lab, menu) in enumerate(zip(singer_labels, singer_menus)):
+        if i < rows:
+            lab.grid(padx=(25, 10), pady=5, row=5 + i, column=0, sticky="w")
+            menu.grid(padx=10, pady=5, row=5 + i, column=1)
+        else:
+            lab.grid_remove()
+            menu.grid_remove()
+    if choice is not None:  # resize the window to fit
+        root.update_idletasks()
+        tk.Tk.geometry(root, "")
+
+
+singers_menu = ctk.CTkOptionMenu(song_frame, values=list(SINGER_COUNTS), command=on_singers_change)
+singers_menu.set("1 (one part, one model)")
+singer_labels, singer_menus = [], []
+for _i in range(4):
+    singer_labels.append(ctk.CTkLabel(
+        song_frame, text="Singer %d%s:" % (_i + 1, " (highest voice)" if _i == 0 else "")))
+    _m = ctk.CTkOptionMenu(song_frame, values=SINGER_FIXED + model_folders)
+    _m.set("Same as backing model")
+    singer_menus.append(_m)
 dereverb_var = ctk.BooleanVar(value=True)
 dereverb_checkbox = ctk.CTkCheckBox(song_frame, text="Remove reverb/echo from the lead before converting", variable=dereverb_var)
 restore_reverb_var = ctk.BooleanVar(value=True)
@@ -919,6 +982,8 @@ RIGHT COLUMN
 - Song mode: for sung vocals with backing vocals, harmonies, reverb, echo or several singers. Splits lead and backing vocals, takes the reverb/echo off the lead, converts each part separately and puts the reverb back. Untick for plain speech or a single dry voice (faster).
 - Backing vocals: Convert = backing vocals get converted too. Keep original = backing stays as it was. Remove = backing left out of the result.
 - Backing voice model: "Same as lead", or another model for the backing voice / a second singer.
+- Backing singers: 1 = all backing vocals are one part with one model. 2, 3 or 4 = the backing vocals (never the lead) are split into that many singers, each with their own menu. Auto-detect = it counts them itself (less reliable than telling it). Singer 1 is the highest voice, the last one the lowest. Downloads a model (about 0.3 GB) the first time. Works best for 2-3 singers; voices singing the same note at the same time can't be pulled apart. For songs where singers come and go, jump octaves or hand over without a pause, label the song once in the Singer Trainer (Singer-Trainer.bat) - this window then uses your labels for that song.
+- Singer 1-4: what happens to each backing singer. Same as backing model = uses the model above. Keep original = that singer stays unconverted. Remove = that singer is left out. Or pick a model for that singer.
 - Remove reverb/echo from the lead before converting: the model gets a dry voice, which avoids smeared, warbly results.
 - Put the lead's original reverb/echo back afterwards: the measured reverb/echo is applied to the converted voice, so it sits in the mix like the original. Untick to keep the result dry.
 - Also remove reverb from backing: off by default because it can thin out harmonies.
@@ -1023,16 +1088,19 @@ backing_label.grid(padx=10, pady=5, row=2, column=0, sticky="w")
 backing_mode_menu.grid(padx=10, pady=5, row=2, column=1)
 backing_model_label.grid(padx=10, pady=5, row=3, column=0, sticky="w")
 backing_model_menu.grid(padx=10, pady=5, row=3, column=1)
-dereverb_checkbox.grid(padx=10, pady=5, row=4, column=0, columnspan=2, sticky="w")
-restore_reverb_checkbox.grid(padx=10, pady=5, row=5, column=0, columnspan=2, sticky="w")
-dereverb_backing_checkbox.grid(padx=10, pady=5, row=6, column=0, columnspan=2, sticky="w")
-save_stems_checkbox.grid(padx=10, pady=5, row=7, column=0, columnspan=2, sticky="w")
-learn_header.grid(padx=10, pady=(20, 5), row=8, column=0, columnspan=2, sticky="w")
-learn_mode_label.grid(padx=10, pady=5, row=9, column=0, sticky="w")
-learn_mode_menu.grid(padx=10, pady=5, row=9, column=1)
-rate_last_button.grid(padx=10, pady=5, row=10, column=0)
-rate_other_button.grid(padx=10, pady=5, row=10, column=1)
-learn_status_label.grid(padx=10, pady=5, row=11, column=0, columnspan=2, sticky="w")
+singers_label.grid(padx=10, pady=5, row=4, column=0, sticky="w")
+singers_menu.grid(padx=10, pady=5, row=4, column=1)
+on_singers_change()  # singer rows 1-4 go in rows 5-8 when shown
+dereverb_checkbox.grid(padx=10, pady=5, row=9, column=0, columnspan=2, sticky="w")
+restore_reverb_checkbox.grid(padx=10, pady=5, row=10, column=0, columnspan=2, sticky="w")
+dereverb_backing_checkbox.grid(padx=10, pady=5, row=11, column=0, columnspan=2, sticky="w")
+save_stems_checkbox.grid(padx=10, pady=5, row=12, column=0, columnspan=2, sticky="w")
+learn_header.grid(padx=10, pady=(20, 5), row=13, column=0, columnspan=2, sticky="w")
+learn_mode_label.grid(padx=10, pady=5, row=14, column=0, sticky="w")
+learn_mode_menu.grid(padx=10, pady=5, row=14, column=1)
+rate_last_button.grid(padx=10, pady=5, row=15, column=0)
+rate_other_button.grid(padx=10, pady=5, row=15, column=1)
+learn_status_label.grid(padx=10, pady=5, row=16, column=0, columnspan=2, sticky="w")
 update_learn_status()
 
 apply_quality_mode(max_quality_var.get())  # set precision before any model is loaded
