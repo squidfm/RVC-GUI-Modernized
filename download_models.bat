@@ -38,7 +38,7 @@ if errorlevel 1 goto failed
 :skip_full
 
 echo.
-choice /c YN /m "Download the backing-singer splitter (about 0.2 GB)? Lets each backing singer get their own voice model. If not, it downloads the first time you use it"
+choice /c YN /m "Download the backing-singer splitter (about 0.3 GB)? Lets each backing singer get their own voice model. If not, it downloads the first time you use it"
 if errorlevel 2 goto skip_singers
 "%PY%" download_models.py singers
 if errorlevel 1 goto failed

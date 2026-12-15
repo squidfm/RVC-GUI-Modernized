@@ -310,7 +310,12 @@ def convert_song(input_path, out_path, lead_bundle, hubert, settings, device,
         import singer_sep
         log("Splitting the backing vocals into singers (%s)..." %
             ("detecting how many" if not backing_singers else "%d singers" % backing_singers))
-        layers, info = singer_sep.split_singers(backing, backing_singers, device, SR, log)
+        try:
+            import singer_detect
+            key = singer_detect.file_key(input_path)
+        except Exception:
+            key = None
+        layers, info = singer_sep.split_singers(backing, backing_singers, device, SR, log, label_key=key)
         singer_sep.unload_models()
         notes = []
         for f in info["median_hz"]:

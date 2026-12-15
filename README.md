@@ -101,7 +101,8 @@ Windows with an Nvidia card:
    * always: `hubert_base.pt` and `rmvpe.pt` (needed for every conversion),
    * **Y/N**: the song-mode models (~2.1 GB) - if you say N they download the first time you use song mode,
    * **Y/N**: full-song splitting (~0.5 GB) - lets you convert songs that still have their instrumental,
-   * **Y/N**: the backing-singer splitter (~0.2 GB) - if you say N it downloads the first time you use it.
+   * **Y/N**: the backing-singer splitter and the Singer Trainer's voice model (~0.3 GB) - if you say N they
+     download the first time you use them.
 
    You can run `download_models.bat` again any time, e.g. to add full-song splitting later. If you already have a
    ready-made `runtime` folder (a packaged release), just run `download_models.bat`.
@@ -211,6 +212,38 @@ Auto-detect counted 2 correctly in every two-singer test, but said 4 for the thr
 four singers - setting the number yourself is more reliable. Two voices on the same note at the same time
 (unison, doubled takes) can't be told apart and stay in one layer.
 
+**Where the automatic split is not reliable yet:** songs where backing singers come and go, jump octaves, hand over
+to each other without a pause and sometimes sing together (the Bohemian Rhapsody kind). In a 48-second test like that
+(three VocalSet singers, one of them a man who sings high and one a woman who sings low) the separation itself is good
+enough - with perfect tracking every singer lands on their own layer at 10-11 dB - but the automatic tracking keeps a
+singer on their layer only 57-83% of the time. Telling singers apart from 1-2 seconds of separated singing is the weak
+step: every fingerprint tried (MFCCs, a pitch-independent envelope, a speech speaker-recognition network, a published
+singer-identity network, and a detector trained on VocalSet) gets roughly a third of same-or-different decisions wrong
+on singers it hasn't heard. For such songs, use the Singer Trainer below.
+
+### Singer Trainer (Singer-Trainer.bat)
+
+A separate program, so the main window stays simple. It only separates - no voice conversion - so it's quick.
+
+1. Pick the same file you convert in RVC-GUI (vocals, backing only, or a full song), the number of backing singers,
+   and press **Find voice pieces**. The backing is split into voices and cut into pieces of singing (at pauses and at
+   dips in loudness, where a new note or a new singer usually starts); the detector guesses which singer each is.
+2. Click a piece to hear it and press **1-6** to put it on that singer's row (**N** = new singer, **X** = two singers at
+   once / not sure, **O** = hear the original backing there, **Left/Right** = previous/next piece). Checked pieces are
+   filled in, guesses are only outlined. "Play all of Singer N" plays one row back to back, to check it by ear.
+3. **Save labels.** From then on RVC-GUI uses exactly your labels whenever it converts that song (recognised by the
+   file's content, renaming doesn't matter) with the same number of backing singers. In the test above that turns
+   57-83% into 100% - every singer on their own layer at 10-11 dB, the same as perfect tracking.
+4. **Train detector on all labelled songs** learns from every song you labelled. With two or more songs it also tells
+   you, honestly, how it does on songs it did *not* train on: how often it gets "same singer or not" wrong before and
+   after training, and how much of the singing the automatic tracker puts on the right singer with the trained
+   detector vs the built-in fingerprint. **Use this detector in RVC-GUI** saves it to `detector/singer_detector.npz`
+   (the previous one is backed up there); automatic mode switches to it only once it beats the built-in fingerprint
+   on your songs. The labels live in `learning/singer_labels/`, one small file per song.
+
+The detector that comes with the program was trained on the 20 singers of VocalSet (tested on 6 held out: 33%
+same-or-different mistakes on single pieces, so automatic mode keeps the built-in fingerprint until you train it).
+
 ## Learning from your ratings
 
 The conversion is split into sections at the pauses (gaps of 0.25 s or more; phrases shorter than 1 s join a
@@ -273,6 +306,9 @@ Useful options: `--quality max|normal`, `--method rmvpe|hybrid|harvest|crepe|...
 * Backing-singer separation: MedleyVox (Jeon et al., ICASSP 2023, [paper](https://arxiv.org/abs/2211.07302)),
   weights trained and published by Carson Evans: [Cyru5/MedleyVox](https://huggingface.co/Cyru5/MedleyVox) (CC BY 4.0);
   network code re-implemented from [asteroid](https://github.com/asteroid-team/asteroid) /
-  [asteroid-filterbanks](https://github.com/asteroid-team/asteroid-filterbanks) (MIT). Test singers:
-  [VocalSet](https://zenodo.org/records/1442513) (CC BY 4.0)
+  [asteroid-filterbanks](https://github.com/asteroid-team/asteroid-filterbanks) (MIT). Test singers and the
+  detector's pre-training: [VocalSet](https://zenodo.org/records/1442513) (CC BY 4.0)
+* Singer identity embedding (Singer Trainer / detector): Torres, Lattner & Richard, "Singer Identity Representation
+  Learning using Self-Supervised Techniques" (ISMIR 2023), [BernardoTorres/singer-identity](https://huggingface.co/BernardoTorres/singer-identity)
+  "contrastive-vc" (MIT)
 * crepe pitch tracking: [torchcrepe](https://github.com/maxrmorrison/torchcrepe)
