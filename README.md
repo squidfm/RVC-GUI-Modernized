@@ -49,6 +49,7 @@ echo, learning from your own ratings, and a batch converter.
   3. the original reverb/echo is measured as an impulse response,
   4. each part is converted on its own (wide/panned harmonies left and right separately, so they stay separate voices),
      optionally with a **different model for the backing voice / second singer**,
+     or with the backing split into **up to 4 individual backing singers, each with their own model** (see below),
   5. the measured reverb/echo is put back on the converted voice and everything is remixed, keeping the original panning.
 
   Output is 44.1 kHz stereo; with "Also save all stems" every intermediate part is saved in a `<name>_stems` folder.
@@ -74,7 +75,8 @@ Status in this version:
 * **Octaves / voice type** - done: a male baritone converted to a female voice is now convincing, including singers
   who move higher and lower during a song (auto pitch + per-phrase octaves + formant shift).
 * **Harmonies / backing vocals and multiple singers** - addressed in song mode: lead and backing are split and converted
-  separately, wide harmonies left and right separately, optionally with a second model for the second singer.
+  separately, wide harmonies left and right separately, optionally with a second model for the second singer; the
+  backing can also be split into up to 4 individual singers, each with their own model.
 * **Reverb and echo** - addressed in song mode: removed before converting the lead and put back afterwards.
 * **Autotune** - not specifically addressed yet.
 * **Self-improvement** - you rate sections of a conversion and it learns which settings work best for which passages.
@@ -98,7 +100,8 @@ Windows with an Nvidia card:
    (size and SHA-256):
    * always: `hubert_base.pt` and `rmvpe.pt` (needed for every conversion),
    * **Y/N**: the song-mode models (~2.1 GB) - if you say N they download the first time you use song mode,
-   * **Y/N**: full-song splitting (~0.5 GB) - lets you convert songs that still have their instrumental.
+   * **Y/N**: full-song splitting (~0.5 GB) - lets you convert songs that still have their instrumental,
+   * **Y/N**: the backing-singer splitter (~0.2 GB) - if you say N it downloads the first time you use it.
 
    You can run `download_models.bat` again any time, e.g. to add full-song splitting later. If you already have a
    ready-made `runtime` folder (a packaged release), just run `download_models.bat`.
@@ -167,6 +170,8 @@ Tick **Song mode** (right-hand column) when converting a sung vocal stem (alread
 |---|---|
 | Backing vocals: Convert / Keep original / Remove | What happens to the backing vocals and harmonies. |
 | Backing voice model | "Same as lead", or another model for a second singer / the backing voice. |
+| Backing singers: 1 / Auto-detect / 2 / 3 / 4 | 1 = the backing is one part with one model. 2-4 = the backing vocals are split into that many singers; Auto-detect counts them itself. |
+| Singer 1-4 | Per backing singer: "Same as backing model", "Keep original", "Remove", or a model of its own. Singer 1 is the highest voice. |
 | Remove reverb/echo before converting | RVC converts the dry voice, which avoids smeared, warbly results. |
 | Also remove reverb from backing | Off by default: the reverb remover also strips harmony voices (in testing it removed ~12% of a dry two-voice harmony stem), so backing is converted with its reverb unless you turn this on. |
 | Put the original reverb/echo back afterwards | The measured reverb/echo is applied to the converted voice, so it sits in the mix like the original. |
@@ -176,6 +181,35 @@ Auto pitch, per-phrase octaves and the formant shift apply to each part separate
 backing voices each land in the target voice's range. Notes: two lead singers singing at the *same time* in the same
 range end up in the same part and are converted with one voice; the separation models are licensed for non-commercial
 use (dereverb model: CC BY-NC-SA 4.0).
+
+### Several backing singers
+
+With **Backing singers** set to 2, 3, 4 or Auto-detect, the backing stem from the lead/backing split is split again
+into one layer per singer. The lead is never part of this, so it always stays the lead with the lead's model.
+
+How it works: a two-voice separation network (MedleyVox, see credits) runs over the backing in 4-second pieces and
+keeps splitting each piece until no stream holds more than one voice (a single voice "splits" into all of itself
+plus silence, which is how it knows when to stop and how many sing at once). Each singer is then followed through
+the whole song by their voice fingerprint (timbre and register) together with how well the pieces line up where
+they overlap, so a singer keeps their layer even when they stop and start again or take turns with another
+singer. The layers are numbered from the highest voice to the lowest, keep their original left/right placement
+and add up exactly to the original backing - so "Keep original" for a singer sounds just like before.
+
+Tested on mixes of real singers from the VocalSet dataset (separation quality in dB SI-SDR; 0 dB = no separation,
+15+ dB = clean):
+
+| Backing | Result |
+|---|---|
+| female + male singing at the same time | 15.6 / 15.6 dB |
+| two female singers at the same time | 17.6 / 16.7 dB |
+| two male singers, close in pitch | 4.4 / 4.9 dB (clean where their notes are apart, mixed where they nearly meet) |
+| three singers in a round | 6.7 / 4.0 / 8.0 dB |
+| male and female taking turns | 18.4 / 18.2 dB - each kept in their own layer |
+| four singers at once | 1.5-5 dB for three of them, the fourth not found - too many to pull apart |
+
+Auto-detect counted 2 correctly in every two-singer test, but said 4 for the three-singer round and 3 for the
+four singers - setting the number yourself is more reliable. Two voices on the same note at the same time
+(unison, doubled takes) can't be told apart and stay in one layer.
 
 ## Learning from your ratings
 
@@ -223,7 +257,7 @@ python rvc_batch.py --help
 ```
 
 Useful options: `--quality max|normal`, `--method rmvpe|hybrid|harvest|crepe|...`, `--index-rate`,
-`--protect`, `--rms-mix`, `--auto-pitch off|female|male|child`, `--no-per-phrase`, `--no-silence-skip`, `--learn off|explore|best`, `--full-song`, `--song-mode`, `--backing convert|keep|remove`, `--backing-model`, `--no-dereverb`, `--dereverb-backing`, `--no-restore-reverb`, `--no-stems`, `--any-semitone`, `--formant`, `--octave-fix down|both|off`, `--sr model|source|44100`, `--overwrite`, `--cpu`.
+`--protect`, `--rms-mix`, `--auto-pitch off|female|male|child`, `--no-per-phrase`, `--no-silence-skip`, `--learn off|explore|best`, `--full-song`, `--song-mode`, `--backing convert|keep|remove`, `--backing-model`, `--backing-singers 1|2|3|4|auto`, `--singer-models "ModelA,same,keep"`, `--no-dereverb`, `--dereverb-backing`, `--no-restore-reverb`, `--no-stems`, `--any-semitone`, `--formant`, `--octave-fix down|both|off`, `--sr model|source|44100`, `--overwrite`, `--cpu`.
 
 ## Credits
 
@@ -236,4 +270,9 @@ Useful options: `--quality max|normal`, `--method rmvpe|hybrid|harvest|crepe|...
   (no licence stated in its repository)
 * Karaoke model: [becruily](https://huggingface.co/becruily/mel-band-roformer-karaoke); dereverb/echo model:
   [Sucial](https://huggingface.co/Sucial/Dereverb-Echo_Mel_Band_Roformer) (CC BY-NC-SA 4.0)
+* Backing-singer separation: MedleyVox (Jeon et al., ICASSP 2023, [paper](https://arxiv.org/abs/2211.07302)),
+  weights trained and published by Carson Evans: [Cyru5/MedleyVox](https://huggingface.co/Cyru5/MedleyVox) (CC BY 4.0);
+  network code re-implemented from [asteroid](https://github.com/asteroid-team/asteroid) /
+  [asteroid-filterbanks](https://github.com/asteroid-team/asteroid-filterbanks) (MIT). Test singers:
+  [VocalSet](https://zenodo.org/records/1442513) (CC BY 4.0)
 * crepe pitch tracking: [torchcrepe](https://github.com/maxrmorrison/torchcrepe)

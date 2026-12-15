@@ -53,6 +53,13 @@ def parse_args():
     ap.add_argument("--backing", default="convert", choices=["convert", "keep", "remove"],
                     help="song mode: what to do with backing vocals/harmonies")
     ap.add_argument("--backing-model", help="song mode: model folder (or .pth) for the backing voice / second singer")
+    ap.add_argument("--backing-singers", default="1",
+                    help="song mode: how many backing singers to split the backing vocals into (1-4, or auto). "
+                         "Numbered from the highest voice to the lowest; the lead is never split")
+    ap.add_argument("--singer-models", default="",
+                    help="song mode with --backing-singers: comma-separated choice per backing singer, highest "
+                         "voice first: a model folder/.pth, 'same' (= backing model), 'keep' or 'remove'. "
+                         "Example: --singer-models \"Melony,same,keep\"")
     ap.add_argument("--no-dereverb", action="store_true", help="song mode: don't remove reverb/echo")
     ap.add_argument("--dereverb-backing", action="store_true",
                     help="song mode: also remove reverb from backing vocals (can thin out harmonies)")
@@ -290,6 +297,26 @@ def main():
                 print("Backing voice model: %s" % b_pth)
         print("Song mode: backing=%s, remove reverb/echo=%s, restore it=%s"
               % (args.backing, not args.no_dereverb, not args.no_restore_reverb))
+    bs = str(args.backing_singers).strip().lower()
+    n_singers = 0 if bs in ("auto", "0") else max(1, min(4, int(bs)))
+    singer_choices = None
+    if args.song_mode and args.backing == "convert" and n_singers != 1:
+        singer_choices, loaded = [], {}
+        for i, c in enumerate([c.strip() for c in args.singer_models.split(",")] if args.singer_models else []):
+            if c.lower() in ("", "same"):
+                singer_choices.append(None)
+            elif c.lower() in ("keep", "remove"):
+                singer_choices.append(c.lower())
+            else:
+                s_pth, s_index, _ = resolve_model(c, None)
+                if os.path.normpath(s_pth) == os.path.normpath(pth):
+                    singer_choices.append(lead_bundle)
+                else:
+                    if s_pth not in loaded:
+                        loaded[s_pth] = song_pipeline.load_rvc_bundle(s_pth, config, s_index)
+                    singer_choices.append(loaded[s_pth])
+                print("Backing singer %d: %s" % (i + 1, s_pth))
+        print("Backing singers: %s" % ("auto-detect" if n_singers == 0 else n_singers))
 
     for i, src in enumerate(files, 1):
         rel = os.path.relpath(src, in_root)
@@ -309,7 +336,8 @@ def main():
                     dereverb=song and not args.no_dereverb, restore_reverb=song and not args.no_restore_reverb,
                     dereverb_backing=song and args.dereverb_backing,
                     learn_mode=args.learn, learner=learner_obj,
-                    write_stems=not args.no_stems, full_song=args.full_song, split_backing=song)
+                    write_stems=not args.no_stems, full_song=args.full_song, split_backing=song,
+                    backing_singers=n_singers if song else 1, singer_choices=singer_choices)
                 log_rows.append([rel, "ok (%s)" % ("song mode" if song else "full song"), "", "", ""])
                 n_ok += 1
                 continue
