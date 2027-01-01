@@ -636,6 +636,45 @@ class VC(object):
         times[2] += t2 - t1
         return audio1
 
+    def _vc_safe(self, model, net_g, sid, seg, pitch, pitchf, times, index, big_npy, index_rate, version, depth=0):
+        """self.vc on one piece, trimmed of its padding. If the GPU runs out of room (cuDNN often
+        reports that as CUDNN_STATUS_INTERNAL_ERROR rather than "out of memory"), the piece is
+        converted in two halves instead, cut at its quietest moment near the middle - the same kind
+        of cut RVC makes in long files anyway - and again if a half is still too big."""
+        try:
+            return self.vc(model, net_g, sid, seg, pitch, pitchf, times, index, big_npy, index_rate,
+                           version)[self.t_pad_tgt : -self.t_pad_tgt]
+        except RuntimeError as e:
+            msg = str(e)
+            if not any(k in msg for k in ("out of memory", "CUDNN_STATUS", "cuDNN error", "CUBLAS_STATUS")):
+                raise
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            inner = len(seg) - self.t_pad2          # audio this piece covers (without its padding)
+            if inner < 2 * self.sr or depth >= 8:
+                raise RuntimeError(
+                    "The GPU could not convert even a %.1f s piece (%s). Close other programs that use "
+                    "the GPU, or switch Max quality off." % (inner / float(self.sr), msg))
+            w = self.window
+            a0, a1 = inner // 3, 2 * inner // 3
+            part = np.abs(seg[self.t_pad + a0 : self.t_pad + a1])
+            n = len(part) // w
+            m = a0 + int(np.argmin(part[: n * w].reshape(n, w).sum(axis=1))) * w
+            m = m // w * w
+            print("GPU ran out of room for a %.0f s piece - converting it in two parts (cut at %.1f s)"
+                  % (inner / float(self.sr), m / float(self.sr)))
+            left = self._vc_safe(model, net_g, sid, seg[: m + self.t_pad2 + w],
+                                 None if pitch is None else pitch[:, : (m + self.t_pad2) // w],
+                                 None if pitchf is None else pitchf[:, : (m + self.t_pad2) // w],
+                                 times, index, big_npy, index_rate, version, depth + 1)
+            right = self._vc_safe(model, net_g, sid, seg[m:],
+                                  None if pitch is None else pitch[:, m // w :],
+                                  None if pitchf is None else pitchf[:, m // w :],
+                                  times, index, big_npy, index_rate, version, depth + 1)
+            # the left part runs one analysis window past the cut, the right part starts at the cut
+            w_tgt = int(round(w * self.t_pad_tgt / float(self.t_pad)))
+            return np.concatenate([left[: len(left) - w_tgt], right])
+
     def pipeline(
         self,
         model,
@@ -722,7 +761,7 @@ class VC(object):
             t = t // self.window * self.window
             if if_f0 == 1:
                 audio_opt.append(
-                    self.vc(
+                    self._vc_safe(
                         model,
                         net_g,
                         sid,
@@ -734,11 +773,11 @@ class VC(object):
                         big_npy,
                         index_rate,
                         version,
-                    )[self.t_pad_tgt : -self.t_pad_tgt]
+                    )
                 )
             else:
                 audio_opt.append(
-                    self.vc(
+                    self._vc_safe(
                         model,
                         net_g,
                         sid,
@@ -750,12 +789,12 @@ class VC(object):
                         big_npy,
                         index_rate,
                          version,
-                    )[self.t_pad_tgt : -self.t_pad_tgt]
+                    )
                 )
             s = t
         if if_f0 == 1:
             audio_opt.append(
-                self.vc(
+                self._vc_safe(
                     model,
                     net_g,
                     sid,
@@ -767,11 +806,11 @@ class VC(object):
                     big_npy,
                     index_rate,
                      version,
-                )[self.t_pad_tgt : -self.t_pad_tgt]
+                )
             )
         else:
             audio_opt.append(
-                self.vc(
+                self._vc_safe(
                     model,
                     net_g,
                     sid,
@@ -783,7 +822,7 @@ class VC(object):
                     big_npy,
                     index_rate,
                      version,
-                )[self.t_pad_tgt : -self.t_pad_tgt]
+                )
             )
         audio_opt = np.concatenate(audio_opt)
         if self.rms_mix_rate < 1:
